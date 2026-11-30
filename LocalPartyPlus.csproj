@@ -1,0 +1,59 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1">
+
+  <!--
+    LocalPartyPlus —— 「单人控制多角色」本地工程（源码级）
+
+    由来：vendor\LocalParty-v0.7.6 是 MIT 许可的工坊成品，作者只发布 DLL。
+    本工程由 ilspycmd 反编译该 DLL 得到源码（_decompile\LocalParty\ 保留原始反编译结果），
+    重组为源码级工程，再把「与游戏版本冲突」的部分改成按 0.114 真实 API 调用，
+    从此以后游戏更新只需要改源码重编，不再需要 Cecil 打 IL 补丁。
+
+    引用全部来自工作区 ..\_refs\，不触碰游戏安装目录。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>true</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>OnePersonManyCharacters</AssemblyName>
+    <RootNamespace>OnePersonManyCharacters</RootNamespace>
+    <!-- 与 mod_manifest.json 的版本保持一致：启动日志读的就是程序集版本 -->
+    <Version>1.0.0</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppOutputBase>$(MSBuildProjectDirectory)\</AppOutputBase>
+    <PathMap>$(AppOutputBase)=.\</PathMap>
+    <GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
+    <NoWarn>$(NoWarn);MSB3270;CS8632</NoWarn>
+    <!-- 反编译代码里的未使用变量/赋值只是噪声，不当作构建错误 -->
+    <NoWarn>$(NoWarn);CS0168;CS0219;CS0414;CS0649;CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625</NoWarn>
+    <DistDir>$(MSBuildProjectDirectory)\dist\OnePersonManyCharacters</DistDir>
+    <Sts2ModsDir>D:\Steam\steamapps\common\Slay the Spire 2\mods</Sts2ModsDir>
+    <InstallToGameMods Condition="'$(InstallToGameMods)' == ''">false</InstallToGameMods>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2">
+      <HintPath>..\_refs\game\sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>..\_refs\game\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- 构建后暂存到 dist\（与 vendor 里的 mod 文件放一起，便于整包拷贝） -->
+  <Target Name="StageToDist" AfterTargets="Build">
+    <MakeDir Directories="$(DistDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)" ContinueOnError="WarnAndContinue" />
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(DistDir)" ContinueOnError="WarnAndContinue" />
+    <Message Text="[OnePersonManyCharacters] 暂存 → $(DistDir)" Importance="high" />
+  </Target>
+
+</Project>

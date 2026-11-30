@@ -1,0 +1,20 @@
+# 反编译产物（本地读游戏/上游行为用的，3900+ 文件，不进仓库）
+_decompile/
+
+# 本地校验样本（旧构建，verify-changes 反向对照用；不进仓库）
+vendor/
+
+# 封存件（v0.25.0 团队模式等实验分支）
+archive/
+
+# 构建缓存
+bin/
+obj/
+.godot/
+tools/MakePck/bin/
+tools/MakePck/obj/
+
+# 编辑器 / 系统
+.vs/
+*.user
+*.suo

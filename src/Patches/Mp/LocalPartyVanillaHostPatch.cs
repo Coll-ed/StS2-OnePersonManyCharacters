@@ -1,0 +1,114 @@
+using System;
+using System.Threading.Tasks;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Nodes.Screens.Blitz;
+using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
+using MegaCrit.Sts2.Core.Nodes.Screens.CustomRun;
+using MegaCrit.Sts2.Core.Nodes.Screens.DailyRun;
+using MegaCrit.Sts2.Core.Nodes.Screens.Dread;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace OnePersonManyCharacters;
+
+// 单人小队 = 原版多人流程，一个像素都不自己画。
+//
+// 原版路径（NMultiplayerHostSubmenu.StartHostAsync）：
+//   new NetHostGameService(...) → StartSteamHost(4) / StartENetHost(33771, 4)
+//     → stack.GetSubmenuType<NCharacterSelectScreen>().InitializeMultiplayerAsHost(netService, 4) → Push
+//
+// 我们只改两件事：
+//   1. 房主服务用 ENet 本地房（不走 Steam，好友看不到），人数上限按模组配置（最多 6）
+//   2. 其余完全照抄原版：同样的五个模式、同样的 InitializeMultiplayerAsHost、同样的界面
+[HarmonyPatch(typeof(NMultiplayerHostSubmenu), "StartHostAsync")]
+internal static class LocalPartyVanillaHostPatch
+{
+	internal const int MaxPlayers = 4;
+
+	internal const int LocalPort = 33771;
+
+	[HarmonyPrefix]
+	private static bool Prefix(GameMode gameMode, bool isCustom, Control loadingOverlay, NSubmenuStack stack, ref Task __result)
+	{
+		__result = StartLocalHostAsync(gameMode, isCustom, loadingOverlay, stack);
+		return false;
+	}
+
+	private static async Task StartLocalHostAsync(GameMode gameMode, bool isCustom, Control loadingOverlay, NSubmenuStack stack)
+	{
+		loadingOverlay.Visible = true;
+		LocalPartyRoom.IsLocalRoom = true;
+		try
+		{
+			// 原版这一段外面是 try/finally，退出时无条件收掉 loading 遮罩。
+			// 少了它，成功进角色选择后遮罩仍盖在模式选择界面上，退回来就是"画面在、点不动"。
+			NetHostGameService netService = new NetHostGameService(PeerVersionInfo.LocalDefault());
+			try
+			{
+				netService.StartENetHost(LocalPort, MaxPlayers);
+			}
+			catch (Exception ex)
+			{
+				ModLog.Error($"Failed to start the local ENet host on port {LocalPort}: {ex}", 1);
+				throw;
+			}
+			ModLog.Info($"Local party lobby started on ENet port {LocalPort} (max {MaxPlayers}).", 1);
+
+			// ---- 以下分派与原版 StartHostAsync 逐行对应，只把 4 换成 MaxPlayers ----
+			if (isCustom)
+			{
+				NCustomRunScreen customScreen = stack.GetSubmenuType<NCustomRunScreen>();
+				customScreen.InitializeMultiplayerAsHost(netService, MaxPlayers);
+				stack.Push(customScreen);
+				return;
+			}
+			switch (gameMode)
+			{
+			case GameMode.Standard:
+			{
+				NCharacterSelectScreen screen = stack.GetSubmenuType<NCharacterSelectScreen>();
+				screen.InitializeMultiplayerAsHost(netService, MaxPlayers);
+				stack.Push(screen);
+				break;
+			}
+			case GameMode.Daily:
+			{
+				NDailyRunScreen screen = stack.GetSubmenuType<NDailyRunScreen>();
+				screen.InitializeMultiplayerAsHost(netService);
+				stack.Push(screen);
+				break;
+			}
+			case GameMode.Blitz:
+			{
+				NBlitzScreen screen = stack.GetSubmenuType<NBlitzScreen>();
+				screen.InitializeMultiplayerAsHost(netService, MaxPlayers);
+				stack.Push(screen);
+				break;
+			}
+			case GameMode.Dread:
+			{
+				NDreadScreen screen = stack.GetSubmenuType<NDreadScreen>();
+				screen.InitializeMultiplayerAsHost(netService, MaxPlayers);
+				stack.Push(screen);
+				break;
+			}
+			default:
+				throw new InvalidOperationException($"Unsupported game mode for the local party lobby: {gameMode}");
+			}
+			await Task.CompletedTask;
+		}
+		catch (Exception ex)
+		{
+			ModLog.Error($"Failed to open the vanilla local party lobby: {ex}", 1);
+			throw;
+		}
+		finally
+		{
+			// 与原版一致：无论成功、返回还是抛异常，遮罩都必须收掉，否则界面看得见却点不动。
+			loadingOverlay.Visible = false;
+		}
+	}
+}
