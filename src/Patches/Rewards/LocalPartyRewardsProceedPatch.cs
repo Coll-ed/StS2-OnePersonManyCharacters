@@ -25,7 +25,7 @@ internal static class LocalPartyRewardsProceedPatch
 	[HarmonyPrefix]
 	private static bool Prefix()
 	{
-		return !PartyRewardsFlow.TryAdvanceToNextMember();
+		return !PartyRewardsFlow.TryAdvanceToNextMember("proceed button");
 	}
 }
 

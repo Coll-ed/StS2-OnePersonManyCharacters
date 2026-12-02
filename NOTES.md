@@ -1506,3 +1506,54 @@ dll sha256 = `F2354A5CA00BC8B4E3BFC19BE22AD32587DD6BDF355260223FDA9D651F938977`
 `verify-changes.ps1` 64 项全 PASS；反向对照 61 FAIL；`install.ps1 -Apply` 6 文件哈希一致；
 `selfcheck.ps1` 全 PASS（checked=118 missing=0）。**未实机**：settings.json 的自动生成与 `log=true` 的开启效果要跑一次游戏确认。
 
+## §14ab · 2026-12-02 19:2x：奖励「双双跳过卡牌」后卡住 / 奖励跑到新房间结算
+
+用户口径：「2 个人击败敌人双双跳过拿取卡牌后，因为没有触发自动化流程导致进入下一个房间转到另外一名玩家是卡住
+——仍然触发了自动化，导致另外一位玩家的卡牌奖励结算没有在原房间结束而在新房间结算出现 bug」。
+
+**日志证据**（`%APPDATA%\SlayTheSpire2\logs\godot.log`，v1.0.0，19:0x 那一局）
+
+| 行 | 内容 | 说明 |
+|---|---|---|
+| 64666 / 64667 | `Beginning rewards set Id: 1 Owner: 1` / `Owner: 2`，都是 `GoldReward,CardReward` | 两人各一份 |
+| 64678 / 64696 | `Sending player choice id N … result PlayerChoiceResult indexes 3` | 两人都在卡牌界面选了第 0 个 alternative（跳过），不是选中卡 |
+| 64682 | `Screen: closed the map that belonged to another member before handing control to 1` | 切人时 P2 的地图开着 → 说明 `Proceed()` 已经跑过 |
+| 64722-64723 | `Skipping remaining rewards for local player 1 … completed with state: Skipped` | **P1 的 set 到退房都没完成**（跳过卡牌不置 `SuccessfullySelected`） |
+| 64751 / 64755 | `P2 还有奖励没领 / rewards left` | 进入事件房后仍在提示 P2 有待领奖励 |
+| 64763 | `Rewards: showing rewards for member 2 (2 entries, terminal=True)` | **在事件房里弹出了上一场战斗的奖励界面** —— 用户看到的那个 bug |
+
+同类残留还有 61749/61750（`local player 2` 退房才 Skip P2 的 set）与 70212/70213。
+
+**根因（两条，互相独立）**
+
+1. **判据错**：`PendingSetFor` 用 `RewardsSet.AllRewardsSuccessfullySelected` 推"他还欠一次继续"。
+   玩家在卡牌界面点「跳过」时 `CardReward.OnSelect` 返回 `false`，`Reward.SelectUnsynchronized` 只在成功领取时置
+   `SuccessfullySelected`，所以那份 set **永远** `AllRewardsSuccessfullySelected == false`。
+   两人各跳一张牌 → 互相认为对方还有奖励 → 按一次「继续」来回切一次，退不了房。
+2. **清不干净**：`RewardsSetSynchronizer.BeforeLeavingRoom` 只处理 `LocalPlayer` 那一份
+   （`GetRewardStateForPlayer(LocalPlayer)`）。单进程里 `LocalContext.NetId` 会随切人变，退房时只结算当时那一位，
+   其他人的 set 一直挂在栈上：`RewardsSet.Offer` 的 `await task` 永不完成，切人时又被 `ShowPendingFor` 当成"待领"
+   弹出来 —— 奖励就跑到下一个房间结算了。
+
+**改法**
+
+| 位置 | 改动 |
+|---|---|
+| `Party\PartyRewardsFlow.cs` | 新增 `ConfirmedSets`（`ConditionalWeakTable<RewardsSet,object>`）+ `MarkConfirmed`/`IsConfirmed`：**"谁按过「继续」就记谁"**，作为"他还欠不欠继续"的唯一判据；`PendingSetFor` = 栈顶未完成 **且未确认**；新增 `StackedSetFor`（只取栈顶，不再用 `AllRewardsSuccessfullySelected`）；`TryAdvanceToNextMember` 一进来就标记当前玩家，放行前调 `CloseSets` |
+| 同上 | 新增 `CloseSets(reason, includeUnconfirmed, skipCurrentPlayer)`：反射调原版 private `SkipRewardsSetOnStackTopForPlayer(Player)`，把**每位队员**栈上残留的 set 走原版的 Skip → Complete 路径结算掉（释放 `completionSource`）；`includeUnconfirmed` 区分"全员已确认"与"真要离开房间"；`skipCurrentPlayer` 让退房时本地那位仍由原版处理（保留 `RewardSetSkippedMessage` 与 `RewardsSkippedDuringRoomExit`） |
+| 同上 | `ShowPendingFor` 加房间校验：`set.Room` 与 `RunState.CurrentRoom` 不是同一个对象就不弹（跨房间弹旧界面是用户看到的现象） |
+| `Patches\Rewards\PartyRewardsRoomExitPatch.cs`（新） | `RewardsSetSynchronizer.BeforeLeavingRoom` 的 prefix：`CloseSets("leaving the room", includeUnconfirmed: true, skipCurrentPlayer: true)` |
+| `Party\PartyActChangeFlow.cs` | 升幕的「继续」也 `MarkConfirmed`；全员确认后 `CloseSets("act change confirmed", false)` |
+
+**为什么不用"跳过"记账**：`CancelForeignCardReward` 在切人时会给正在选的那张牌 `SetResult(null)`，
+它同样会让那张 reward 变成"没领到"；如果按"跳过"记账，玩家被切走一次就丢掉一次拿牌机会。
+按"按过继续"记账则不会 —— 被切走的 set 没确认，切回来还能补选。
+
+**验证**
+- `dotnet build` 0 error（dll 155,648 B）；`tools\verify-changes.ps1` **全部通过**（新断言：判据不得回退到
+  `AllRewardsSuccessfullySelected`、必须存在 `ConfirmedSets`/`IsConfirmed`、必须有 `PartyRewardsRoomExitPatch` 与
+  `CloseSets` 调 `SkipTopMethod`）；`tools\verify-targets.ps1` checked=121 missing=0；`install.ps1 -Apply` 哈希一致。
+- **未实机**：这轮改动要重开游戏才加载 dll。复现路径：2 人 → 打赢一场普通战斗 → **两人都在卡牌界面点跳过** →
+  各按一次「继续」→ 应正常开地图、进下一间房且不再弹出旧奖励界面。
+
+

@@ -40,9 +40,16 @@ internal static class PartyActChangeFlow
 		{
 			int actIndex = runState.CurrentActIndex;
 			ulong me = LocalContext.NetId.GetValueOrDefault();
+			// 升幕的「继续」等价于"我这份奖励处理完了"：先记账，再看别人。
+			Player? mePlayer = runState.GetPlayer(me);
+			if (mePlayer != null)
+			{
+				PartyRewardsFlow.MarkConfirmed(PartyRewardsFlow.StackedSetFor(mePlayer));
+			}
 			// 回滚到 v0.23.5 的"兜底升幕"（用户 06:05 拍板）：
-			//   ① 还有队员真有奖励没领（PendingSetFor 已排除"已领完"的那份）→ 交给他自己领；
-			//   ② 剩下的人没有可领的东西（或已经死了）→ 替他确认。
+			//   ① 还有队员没按过「继续」（PendingSetFor 的判据是"栈上未完成且未确认"，
+			//      不再看奖励领没领到 —— 跳过卡牌的人也必须能自己按继续）→ 交给他自己；
+			//   ② 剩下的人没有待确认的东西（或已经死了）→ 替他确认。
 			// 为什么需要 ②：原版"确认升幕"的唯一入口是奖励界面上的「继续」，
 			// 而我们的奖励界面按人独立、切人时会收掉上一位的界面 —— 不代确认就会永远缺一票，
 			// 整队卡在 BOSS 房间出不了幕（用户 05:30 的日志就是这么卡住的，v0.23.5 靠这条兜底越过去了）。
@@ -64,7 +71,7 @@ internal static class PartyActChangeFlow
 				PartyController.SwitchTo(needsRewards, false, true);
 				if (LocalContext.NetId == needsRewards.NetId)
 				{
-					ModLog.Info($"Act change: member {needsRewards.NetId} still has unclaimed rewards — handing control over so they can claim them and then confirm.", 1);
+					ModLog.Info($"Act change: member {needsRewards.NetId} has not confirmed their rewards yet — handing control over so they can confirm.", 1);
 					return;
 				}
 				ModLog.Warn($"Act change: could not switch to member {needsRewards.NetId} for their rewards; confirming on their behalf.", 1);
@@ -79,6 +86,9 @@ internal static class PartyActChangeFlow
 				synchronizer.OnPlayerReady(player, actIndex);
 				confirmed++;
 			}
+			// 全员都确认了：把栈上"已处理完但没退房"的 set 一起结算掉，
+			// 否则升幕后它们还挂着（原版只在退房时结算 local 那一份）。
+			PartyRewardsFlow.CloseSets("act change confirmed", includeUnconfirmed: false);
 			ModLog.Info($"Act change: every controllable member is ready ({confirmed} member(s) confirmed automatically — they had no rewards left to claim).", 1);
 		}
 		catch (Exception ex)

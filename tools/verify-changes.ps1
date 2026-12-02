@@ -382,8 +382,10 @@ Check '奖励界面按人切（不再替别人选奖励）' {
     $h = Get-MethodBody 'private static void HideAlreadyTaken'
     if ($h -notmatch 'SuccessfullySelected') { throw '重新弹出时没有过滤已领取的奖励（会重复领取）' }
     if ($h -notmatch 'RewardCollectedFrom') { throw '没有走原版的"已领取"路径收按钮' }
-    $p = Get-MethodBody 'internal static RewardsSet? PendingSetFor'
+    $p = Get-MethodBody 'internal static RewardsSet? StackedSetFor'
     if ($p -notmatch 'RewardsSetSynchronizer') { throw '没有以后端奖励栈为准（自己记账会和原版对不上）' }
+    $q = Get-MethodBody 'internal static RewardsSet? PendingSetFor'
+    if ($q -notmatch 'IsConfirmed') { throw '待领判定没有排除已经按过「继续」的那份' }
     '切人 → 收起别人的界面 → 弹出自己的那一份 ✔'
 }
 
@@ -663,13 +665,20 @@ Check '升级兜底（0.23.5 语义，用户 06:05 定稿）：领完就换人 +
     $p = Get-MethodBodyIn 'class LocalPartyRewardsAutoAdvancePatch' 'private static void Postfix(NRewardsScreen __instance'
     if ($p -notmatch 'IsComplete') { throw '没有判断"这一份已经领完"' }
     if ($p -notmatch 'TryAdvanceToNextMember') { throw '没有切到下一位' }
-    $t = Get-MethodBody 'internal static bool TryAdvanceToNextMember()'
+    $t = Get-MethodBody 'internal static bool TryAdvanceToNextMember('
     if ($t -notmatch '_advancing') { throw '没有防重入（ShowPendingFor 会再触发 RewardCollectedFrom → 闭环）' }
     if ($t -notmatch 'finally') { throw '防重入标记没有在 finally 里复位' }
     $ps = Get-MethodBody 'internal static RewardsSet? PendingSetFor(Player player)'
-    if ($ps -notmatch 'AllRewardsSuccessfullySelected') { throw '没有排除"已全部领完"的那份（会两边互弹）' }
+    # 2026-12-02 用户报「2 人双双跳过拿取卡牌后卡住/奖励跑到新房间结算」：
+    # 旧判据是 AllRewardsSuccessfullySelected，而跳过卡牌时原版不置 SuccessfullySelected
+    # （Reward.SelectUnsynchronized 只在 OnSelect 返回 true 时置位）→ 那份 set 永远"未领完"，
+    # 两边互相认为对方还有奖励没领。现在改成"按过继续"的显式记账（ConfirmedSets）。
+    if ($ps -match 'AllRewardsSuccessfullySelected') { throw '判据退回"领没领到"：跳过卡牌的人会被永久当成待领（两边互弹）' }
+    if ($ps -notmatch 'IsConfirmed') { throw '没有用"按过继续"的记账来判定待领' }
+    $mk = Get-MethodBody 'internal static void MarkConfirmed('
+    if ($mk -notmatch 'ConfirmedSets') { throw '确认记账没有落到表里' }
     $a = Get-MethodBody 'internal static void AfterLocalReady(ActChangeSynchronizer synchronizer'
-    if ($a -notmatch 'PendingSetFor') { throw '没有按"他还有没有奖励没领"区分' }
+    if ($a -notmatch 'PendingSetFor') { throw '没有按"他还有没有待确认的奖励"区分' }
     if ($a -notmatch 'OnPlayerReady') { throw '没有替"没有奖励可领/已死"的人确认（升幕会缺票卡死）' }
     if ($a -notmatch 'IsAlreadyReady') { throw '确认前没有跳过已经就绪的人（会重复投票）' }
     '领完→换人 + 防重入 + 没奖励代确认 ✔'
@@ -982,11 +991,18 @@ Check '升幕/奖励的防互弹闭环仍在（自动换人 + 防重入 + 已完
     # 用户 06:05 要求保留 v0.23.5 的 (a)，所以必须同时守住另外两处，否则又会互弹：
     if ($text -notmatch '_advancing') { throw '防重入没了：自动换人 + ShowPendingFor 会重新构成闭环' }
     $ps = Get-MethodBody 'internal static RewardsSet? PendingSetFor(Player player)'
-    if ($ps -notmatch 'AllRewardsSuccessfullySelected') { throw '已领完的那份又参与轮换了（两边会互弹）' }
-    $t = Get-MethodBody 'internal static bool TryAdvanceToNextMember()'
+    $t = Get-MethodBody 'internal static bool TryAdvanceToNextMember('
     if ($t -notmatch 'finally') { throw '防重入标记没有在 finally 里复位' }
     if ($t -notmatch 'return true') { throw '成功换人时没有返回 true（原版会继续退出房间）' }
-    '自动换人保留 + 防重入 + 已完成不轮换 ✔'
+    if ($t -notmatch 'MarkConfirmed') { throw '按「继续」时没有记账（下一位永远看不到"他已确认"）' }
+    if ($ps -notmatch 'IsConfirmed') { throw '已按过继续的那份又参与轮换了（两边会互弹）' }
+    # 2026-12-02：原版 BeforeLeavingRoom 只结算 LocalPlayer 那一份，切过人以后其他人的 set
+    # 会一直挂在栈上（RewardsSet.Offer 的 await 不完成 = 卡住），并跑到下一个房间弹出来。
+    if ($text -notmatch 'class PartyRewardsRoomExitPatch') { throw '缺"退房结算所有队员奖励栈"的补丁（残留会带到下一个房间）' }
+    $cl = Get-MethodBody 'internal static int CloseSets('
+    if ($cl -notmatch 'SkipTopMethod') { throw '结算没有调用原版 SkipRewardsSetOnStackTopForPlayer（会留下不完成的 await）' }
+    if ($cl -notmatch 'includeUnconfirmed') { throw '退房（含未确认）与"全员已确认"没有分开' }
+    '自动换人保留 + 防重入 + 确认记账 + 退房清栈 ✔'
 }
 
 Check '选人界面：成员行按真实高度重排（不再"房主与另一位重叠"）' {
