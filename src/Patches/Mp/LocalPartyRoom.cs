@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -33,6 +34,14 @@ internal static class LocalPartyRoom
 	private static readonly FieldInfo? PlayerDisconnectedEvent = AccessTools.Field(typeof(StartRunLobby), "PlayerDisconnected");
 
 	internal static bool IsLocalRoom { get; set; }
+
+	/// <summary>
+	///     主菜单「单人操控多名角色」按钮自己推出来的那张原版多人房界面实例（见 MainMenuIntegration.OpenSoloPartySubmenu）。
+	///     LocalPartyVanillaHostPatch 只在栈顶是**这一个实例**时才把开局房主换成 ENet 本地房；
+	///     玩家自己从原版「多人游戏」进去时栈顶是原版自己的界面实例 ⇒ 原样走原版（Steam 房），
+	///     不会被本模组劫持成单人房（2026-12-20：AI 队友类模组需要真多人房，之前被这里挡死）。
+	/// </summary>
+	internal static NMultiplayerHostSubmenu? SoloHostSubmenu { get; set; }
 
 	internal static StartRunLobby? Lobby { get; private set; }
 

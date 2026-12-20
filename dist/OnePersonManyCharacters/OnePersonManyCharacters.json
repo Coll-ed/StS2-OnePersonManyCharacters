@@ -3,7 +3,7 @@
   "name": "单人操控多名角色 (One Person, Many Characters)",
   "author": "Coll-ed",
   "description": "一个人同时操控 2-6 名角色：本地建队、各自独立的牌组/能量/回合、逐人结算奖励与事件，全部复用原版多人流程，不新增任何自绘界面。Play a 2-6 character party by yourself: separate decks, energy and turns, per-member rewards and events, all reusing the vanilla multiplayer flow with no custom UI.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "has_pck": true,
   "has_dll": true,
   "dependencies": [],

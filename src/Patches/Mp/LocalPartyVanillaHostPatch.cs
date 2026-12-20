@@ -33,6 +33,22 @@ internal static class LocalPartyVanillaHostPatch
 	[HarmonyPrefix]
 	private static bool Prefix(GameMode gameMode, bool isCustom, Control loadingOverlay, NSubmenuStack stack, ref Task __result)
 	{
+		// ★ 2026-12-20：只在「单人操控多名角色」按钮**自己推出来**的那张界面（SoloHostSubmenu）上才劫持。
+		//   以前无条件拦截：玩家点原版「多人游戏」→ 建房也被换成 ENet 本地房、局内再被报成 Singleplayer，
+		//   结果真联机 / 需要独立多人席位的 AI 队友模组一律用不了（"把多人房间强制转换成了单人模式"）。
+		//   现在栈顶不是我们那张实例 ⇒ return true，原版 StartHostAsync 照常跑（Steam 房或原版 ENet 房）。
+		NSubmenu? current = null;
+		try
+		{
+			current = stack?.Peek();
+		}
+		catch
+		{
+		}
+		if (!ReferenceEquals(current, LocalPartyRoom.SoloHostSubmenu))
+		{
+			return true;
+		}
 		__result = StartLocalHostAsync(gameMode, isCustom, loadingOverlay, stack);
 		return false;
 	}

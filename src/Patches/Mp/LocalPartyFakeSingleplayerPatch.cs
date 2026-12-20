@@ -51,6 +51,8 @@ internal static class LocalPartyFakeSingleplayerPatch
 
 		try
 		{
+			// 只服务于本模组自己的本地小队房（IsLocalRoom）；原版自己的 ENet 房/联机房一律不碰。
+			if (!LocalPartyRoom.IsLocalRoom) return;
 			if (__instance.Platform != PlatformType.None) return;
 			if (RunManager.Instance == null || !RunManager.Instance.IsInProgress) return;
 			if (__instance.ConnectedPeers.Count > 0) return;

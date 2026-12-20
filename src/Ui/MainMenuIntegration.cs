@@ -130,6 +130,8 @@ internal static class MainMenuIntegration
 			host = created;
 			((Node)submenuStack).AddChild((Node)(object)host, false, (InternalMode)0);
 		}
+		// 记下我们自己这张实例：房主补丁据此区分「单人小队」与「原版多人游戏」。
+		LocalPartyRoom.SoloHostSubmenu = host;
 		((NSubmenuStack)submenuStack).Push((NSubmenu)(object)host);
 	}
 }
