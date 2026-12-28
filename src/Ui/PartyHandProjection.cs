@@ -77,6 +77,12 @@ internal static class PartyHandProjection
 
 	internal static void Sync(RunState? runState)
 	{
+		if (PartyModConfig.HideTeammateHands)
+		{
+			// 每次 Sync 读取 BaseLib 设置的实时静态值：切换后立即隐藏/恢复，不再创建或刷新已隐藏的小牌投影。
+			HideAll();
+			return;
+		}
 		if (!PartyController.Active || runState == null || !CombatManager.Instance.IsInProgress)
 		{
 			HideAll();

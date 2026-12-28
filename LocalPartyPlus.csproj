@@ -46,6 +46,10 @@
       <HintPath>..\_refs\game\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="BaseLib">
+      <HintPath>..\_refs\baselib\BaseLib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <!-- 构建后暂存到 dist\（与 vendor 里的 mod 文件放一起，便于整包拷贝） -->

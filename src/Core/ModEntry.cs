@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using BaseLib.Config;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Logging;
@@ -34,13 +35,20 @@ public static class ModEntry
 	{
 		var modDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? ".";
 		Config = PartyConfig.Load(modDirectory);
+		// 旧 config.ini 只做首次迁移种子：BaseLib 若已有可视化配置会覆盖这些值；
+		// 若还没有配置文件，注册时会把种子后的数值写成新的 mod_configs/OnePersonManyCharacters.cfg。
+		PartyModConfig.PartySize = Config.PartySize;
+		PartyModConfig.CharacterIds = string.Join(", ", Config.CharacterIds);
+		PartyModConfig.AutoSwitchAfterEndTurn = Config.AutoSwitchAfterEndTurn;
+		PartyModConfig.HideTeammateHands = Config.HideTeammateHands;
+		ModConfigRegistry.Register(ModId, new PartyModConfig());
 		Settings = PartySettings.Load(modDirectory);
 		ModLog.Enabled = Settings.Log;
 		MainMenuIntegration.Initialize();
 		CombatManager.Instance.TurnStarted += PartyController.OnTurnStarted;
 		CombatManager.Instance.PlayerEndedTurn += PartyController.OnPlayerEndedTurn;
 		CombatManager.Instance.CombatEnded += PartyController.OnCombatEnded;
-		ModLog.Info($"Loaded OnePersonManyCharacters v{typeof(ModEntry).Assembly.GetName().Version} bootstrap. Party size={Config.PartySize}, auto-switch={Config.AutoSwitchAfterEndTurn}", 1);
+		ModLog.Info($"Loaded OnePersonManyCharacters v{typeof(ModEntry).Assembly.GetName().Version} bootstrap. Party size={PartyModConfig.EffectivePartySize}, auto-switch={PartyModConfig.AutoSwitchAfterEndTurn}, hide-teammate-hands={PartyModConfig.HideTeammateHands}", 1);
 	}
 
 	internal static void InstallGameplayPatches()

@@ -73,13 +73,13 @@ internal static class PartyController
 			ModLog.Info("Created selected local party: " + string.Join(", ", list.Select((Player p) => ((AbstractModel)p.Character).Id.Entry)), 1);
 			return list;
 		}
-		foreach (string configuredId in ModEntry.Config.CharacterIds)
+		foreach (string configuredId in PartyModConfig.EffectiveCharacterIds)
 		{
 			CharacterModel val2 = ((IEnumerable<CharacterModel>)list2).FirstOrDefault((Func<CharacterModel, bool>)((CharacterModel c) => ((AbstractModel)c).Id.Entry.Equals(configuredId, StringComparison.OrdinalIgnoreCase) || ((object)c).GetType().Name.Equals(configuredId, StringComparison.OrdinalIgnoreCase)));
 			if (val2 != null)
 			{
 				list.Add(Player.CreateForNewRun(val2, leader2.UnlockState, (ulong)list.Count + 1uL));
-				if (list.Count >= ModEntry.Config.PartySize)
+				if (list.Count >= PartyModConfig.EffectivePartySize)
 				{
 					break;
 				}
@@ -87,14 +87,14 @@ internal static class PartyController
 		}
 		foreach (CharacterModel item in list2.Where((CharacterModel character) => ((object)character).GetType() != ((object)leader2.Character).GetType()))
 		{
-			if (list.Count >= ModEntry.Config.PartySize)
+			if (list.Count >= PartyModConfig.EffectivePartySize)
 			{
 				break;
 			}
 			list.Add(Player.CreateForNewRun(item, leader2.UnlockState, (ulong)list.Count + 1uL));
 		}
 		int num = 0;
-		while (list.Count < ModEntry.Config.PartySize && list2.Count > 0)
+		while (list.Count < PartyModConfig.EffectivePartySize && list2.Count > 0)
 		{
 			CharacterModel val3 = list2[num % list2.Count];
 			list.Add(Player.CreateForNewRun(val3, leader2.UnlockState, (ulong)list.Count + 1uL));
@@ -392,7 +392,7 @@ internal static class PartyController
 
 	public static void OnPlayerEndedTurn(Player player, bool _)
 	{
-		if (Active && ModEntry.Config.AutoSwitchAfterEndTurn && player.NetId == LocalContext.NetId)
+		if (Active && PartyModConfig.AutoSwitchAfterEndTurn && player.NetId == LocalContext.NetId)
 		{
 			ModLog.Info($"Auto-switch: member {player.NetId} ended their turn; handing control to the next member who can still act.", 1);
 			Callable val = Callable.From((Action)delegate

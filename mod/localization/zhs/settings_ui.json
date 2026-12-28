@@ -1,0 +1,23 @@
+{
+  "ONEPERSONMANYCHARACTERS.mod_title": "单人操控多名角色",
+  "ONEPERSONMANYCHARACTERS-PARTY.title": "队伍",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.title": "默认队伍人数",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.description": "一个人同时操控的角色数量，范围 2–6，默认 3。按默认配置开局时生效，新开一局后应用；在游戏内组队界面手动选择人数时以所选为准。",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.hover.title": "默认队伍人数",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.hover.desc": "一个人同时操控的角色数量，范围 2–6，默认 3。按默认配置开局时生效，新开一局后应用；在游戏内组队界面手动选择人数时以所选为准。",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.title": "预设角色列表",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.description": "逗号分隔的角色 ID 或类型名（例如 Silent, Defect），按顺序优先加入队伍；留空表示除队长外从已解锁角色补齐。按默认配置开局、新开一局后生效。只允许英文字母、数字、下划线、连字符、逗号和空格。",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.hover.title": "预设角色列表",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.hover.desc": "逗号分隔的角色 ID 或类型名（例如 Silent, Defect），按顺序优先加入队伍；留空表示除队长外从已解锁角色补齐。按默认配置开局、新开一局后生效。只允许英文字母、数字、下划线、连字符、逗号和空格。",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.placeholder": "留空随机；例如 Silent, Defect",
+  "ONEPERSONMANYCHARACTERS-CONTROLS.title": "操作",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.title": "结束回合后自动切换下一位角色",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.description": "开启（默认）：当前角色结束回合后，自动把操控权交给下一位尚未结束回合的队友。关闭：结束回合后不自动切换，由你手动切换角色。即时生效。",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.hover.title": "结束回合后自动切换下一位角色",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.hover.desc": "开启（默认）：当前角色结束回合后，自动把操控权交给下一位尚未结束回合的队友。关闭：结束回合后不自动切换，由你手动切换角色。即时生效。",
+  "ONEPERSONMANYCHARACTERS-INTERFACE.title": "界面",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.title": "隐藏队友手牌投影",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.description": "开启（默认）：不显示屏幕旁侧其他队员的小牌投影，避免遮挡画面。关闭：恢复显示队友手牌小牌。即时生效。",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.hover.title": "隐藏队友手牌投影",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.hover.desc": "开启（默认）：不显示屏幕旁侧其他队员的小牌投影，避免遮挡画面。关闭：恢复显示队友手牌小牌。即时生效。"
+}

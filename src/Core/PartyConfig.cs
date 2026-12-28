@@ -11,6 +11,9 @@ internal sealed class PartyConfig
 
 	public bool AutoSwitchAfterEndTurn { get; private set; } = true;
 
+	// 默认隐藏旁侧队友手牌投影，避免挡住主要画面；想恢复显示可在 config.ini 的 [ui] 中设为 false。
+	public bool HideTeammateHands { get; private set; } = true;
+
 
 	public IReadOnlyList<string> CharacterIds { get; private set; } = Array.Empty<string>();
 
@@ -57,6 +60,10 @@ internal sealed class PartyConfig
 				else if (text.Equals("controls", StringComparison.OrdinalIgnoreCase) && text5.Equals("auto_switch_after_end_turn", StringComparison.OrdinalIgnoreCase) && bool.TryParse(text6, out result2))
 				{
 					partyConfig.AutoSwitchAfterEndTurn = result2;
+				}
+				else if (text.Equals("ui", StringComparison.OrdinalIgnoreCase) && text5.Equals("hide_teammate_hands", StringComparison.OrdinalIgnoreCase) && bool.TryParse(text6, out result2))
+				{
+					partyConfig.HideTeammateHands = result2;
 				}
 			}
 		}

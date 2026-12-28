@@ -1,0 +1,23 @@
+{
+  "ONEPERSONMANYCHARACTERS.mod_title": "One Person, Many Characters",
+  "ONEPERSONMANYCHARACTERS-PARTY.title": "Party",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.title": "Default party size",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.description": "Number of characters one player controls, 2–6, default 3. Used when starting with default party settings; applies to a new run. An explicit party chosen in the team screen takes precedence.",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.hover.title": "Default party size",
+  "ONEPERSONMANYCHARACTERS-PARTY_SIZE.hover.desc": "Number of characters one player controls, 2–6, default 3. Used when starting with default party settings; applies to a new run. An explicit party chosen in the team screen takes precedence.",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.title": "Preset character list",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.description": "Comma-separated character IDs or type names (for example Silent, Defect), added to the party in order. Leave empty to fill from unlocked characters besides the leader. Applies to new default-party runs. Allowed: letters, digits, underscore, hyphen, comma and spaces.",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.hover.title": "Preset character list",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.hover.desc": "Comma-separated character IDs or type names (for example Silent, Defect), added to the party in order. Leave empty to fill from unlocked characters besides the leader. Applies to new default-party runs. Allowed: letters, digits, underscore, hyphen, comma and spaces.",
+  "ONEPERSONMANYCHARACTERS-CHARACTER_IDS.placeholder": "Empty = random; e.g. Silent, Defect",
+  "ONEPERSONMANYCHARACTERS-CONTROLS.title": "Controls",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.title": "Auto-switch after ending a turn",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.description": "On (default): after the current character ends their turn, control automatically passes to the next teammate who has not ended their turn yet. Off: no automatic switch; switch manually. Takes effect immediately.",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.hover.title": "Auto-switch after ending a turn",
+  "ONEPERSONMANYCHARACTERS-AUTO_SWITCH_AFTER_END_TURN.hover.desc": "On (default): after the current character ends their turn, control automatically passes to the next teammate who has not ended their turn yet. Off: no automatic switch; switch manually. Takes effect immediately.",
+  "ONEPERSONMANYCHARACTERS-INTERFACE.title": "Interface",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.title": "Hide teammate hand projection",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.description": "On (default): do not show other party members' small hand cards beside the screen, preventing visual obstruction. Off: show them again. Takes effect immediately.",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.hover.title": "Hide teammate hand projection",
+  "ONEPERSONMANYCHARACTERS-HIDE_TEAMMATE_HANDS.hover.desc": "On (default): do not show other party members' small hand cards beside the screen, preventing visual obstruction. Off: show them again. Takes effect immediately."
+}
