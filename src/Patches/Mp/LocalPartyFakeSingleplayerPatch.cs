@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Runs;
 namespace OnePersonManyCharacters;
 
 /// <summary>
-///     本地小队：把"**没有真 peer 的 ENet 房**"在**局内**伪装成单机。
+///     本地小队兜底：把"**没有真 peer 的 ENet 房**"在 RunManager 初始化完成后伪装成单机。
 ///
 /// ## 为什么需要（2026-11-30 实测：4 人恐惧局黑屏冻结）
 /// 从「多人房（我们挂钩的 ENet 本地房）→ 选人界面加人 → 开始游戏」这条路开出来的局，
@@ -35,7 +35,10 @@ namespace OnePersonManyCharacters;
 /// ## 判定（三条同时成立才动手，绝不碰真联机）
 /// <list type="number">
 ///   <item>是 <see cref="NetHostGameService" />，且 <c>Platform == None</c>（= 我们开的 ENet 本地房，不是 Steam 房）</item>
-///   <item>当前在局内（<c>RunManager.IsInProgress</c>）—— 选人/大厅阶段不动，否则 StartRunLobby 的 host 逻辑会错</item>
+///   <item>本次进程的本地小队会话标记仍在（不依赖会提前清空的大厅 UI/IsLocalRoom）</item>
+///   <item><c>RunManager.IsInProgress</c>、<c>RunLobby != null</c> 且本地小队已经激活 ——
+///         初始化 RunLobby 的那次 Type 读取必须返回 Host，否则 RunLobby 会被建空，
+///         随后 StartSync 走多人分支时 _runLobby==null 直接崩溃（2026-12-29 实机日志）。</item>
 ///   <item><c>ConnectedPeers.Count == 0</c> —— 有真人连进来就立刻退回 Host，真联机不受影响</item>
 /// </list>
 /// </summary>
@@ -52,9 +55,14 @@ internal static class LocalPartyFakeSingleplayerPatch
 		try
 		{
 			// 只服务于本模组自己的本地小队房（IsLocalRoom）；原版自己的 ENet 房/联机房一律不碰。
-			if (!LocalPartyRoom.IsLocalRoom) return;
+			if (!LocalPartyRoom.IsLocalHostSession && !LocalPartyRoom.IsLocalRoom) return;
 			if (__instance.Platform != PlatformType.None) return;
-			if (RunManager.Instance == null || !RunManager.Instance.IsInProgress) return;
+			RunManager? run = RunManager.Instance;
+			if (run == null || !run.IsInProgress) return;
+			// 关键：RunManager.InitializeRunLobby 先读 NetService.Type 决定是否建 RunLobby，
+			// 必须等它建完才允许伪装成 Singleplayer。不能在这里依赖 PartyController.Active：
+			// Active 本身又由 IsSingleplayerOrFakeMultiplayer 判定，会形成循环依赖。
+			if (run.RunLobby == null) return;
 			if (__instance.ConnectedPeers.Count > 0) return;
 
 			__result = NetGameType.Singleplayer;
@@ -64,7 +72,7 @@ internal static class LocalPartyFakeSingleplayerPatch
 			{
 				_logged = true;
 				ModLog.Info(
-					"Local ENet host has no connected peers in-run — reporting NetGameType.Singleplayer " +
+					"Local ENet host is initialized in-run with a valid RunLobby — reporting NetGameType.Singleplayer " +
 					"so combat/reward sync does not wait for the fake local members.", 1);
 			}
 		}

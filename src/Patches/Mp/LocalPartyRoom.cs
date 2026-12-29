@@ -47,6 +47,16 @@ internal static class LocalPartyRoom
 
 	internal static bool IsActive => IsLocalRoom && Lobby != null;
 
+	/// <summary>
+	///     本次「单人操控多名角色」自己创建的房对象，生命周期独立于大厅 UI。
+	///     大厅清理会把 <see cref="IsLocalRoom"/>/<see cref="Lobby"/> 清掉；但点“启程”后的异步开局
+	///     仍要凭它认出“这是我们的本地小队房”，否则会掉回原版多人 Host 开局并留下没有 RunLobby 的假单机。
+	/// </summary>
+	internal static StartRunLobby? OwnedLobby { get; private set; }
+
+	/// <summary>本次会话是否由本模组的本地小队入口创建（跨大厅清理保留到对局结束）。</summary>
+	internal static bool IsLocalHostSession { get; private set; }
+
 	// ---- 「正在编辑哪个队员」（原版选人界面只认本机玩家，见 LocalPartyCharacterAssignPatch）----
 	internal static ulong EditTargetNetId { get; private set; }
 
@@ -329,6 +339,8 @@ internal static class LocalPartyRoom
 	internal static void Bind(StartRunLobby lobby)
 	{
 		Lobby = lobby;
+		OwnedLobby = lobby;
+		IsLocalHostSession = true;
 		// 编辑对象默认是房主自己；如果上一次的目标已经不在这房间里了，也回落到自己
 		if (lobby.Players.FindIndex((StartRunLobbyPlayer p) => p.id == EditTargetNetId) < 0)
 		{
@@ -341,6 +353,25 @@ internal static class LocalPartyRoom
 	{
 		Lobby = null;
 		IsLocalRoom = false;
+	}
+
+	/// <summary>本模组入口开始创建 ENet 本地房时调用：开启一个跨大厅清理保留的本地小队会话。</summary>
+	internal static void BeginHostSession()
+	{
+		Lobby = null;
+		OwnedLobby = null;
+		IsLocalRoom = true;
+		IsLocalHostSession = true;
+	}
+
+	/// <summary>对局真正结束/回主菜单时清掉本次本地房身份；大厅 UI 清理不会动它。</summary>
+	internal static void EndSession()
+	{
+		Reset();
+		OwnedLobby = null;
+		IsLocalHostSession = false;
+		SoloHostSubmenu = null;
+		_screen = null;
 	}
 
 	internal static ulong NextPlayerId(StartRunLobby lobby)
@@ -663,7 +694,9 @@ internal static class LocalPartyStartRunPatch
 		IReadOnlyList<ActModel> acts, IReadOnlyList<ModifierModel> modifiers, string seed, int ascensionLevel,
 		DateTimeOffset? dailyTime, ref Task<RunState> __result)
 	{
-		if (!LocalPartyRoom.IsActive || lobby == null || players.Count == 0)
+		// 不用 IsActive：它同时要求 Lobby != null，而大厅清理可能已经先于开局回调发生。
+		// 用 OwnedLobby 身份只认“我们亲手建的这一间房”，别的原版/Steam 多人房即使同时存在也绝不误伤。
+		if (lobby == null || players.Count == 0 || !ReferenceEquals(lobby, LocalPartyRoom.OwnedLobby))
 		{
 			return true;
 		}

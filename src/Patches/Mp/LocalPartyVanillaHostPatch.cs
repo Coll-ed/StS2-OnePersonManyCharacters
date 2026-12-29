@@ -56,7 +56,7 @@ internal static class LocalPartyVanillaHostPatch
 	private static async Task StartLocalHostAsync(GameMode gameMode, bool isCustom, Control loadingOverlay, NSubmenuStack stack)
 	{
 		loadingOverlay.Visible = true;
-		LocalPartyRoom.IsLocalRoom = true;
+		LocalPartyRoom.BeginHostSession();
 		try
 		{
 			// 原版这一段外面是 try/finally，退出时无条件收掉 loading 遮罩。

@@ -9,6 +9,7 @@ internal static class ResetLocalPartyAfterRunPatch
 	[HarmonyPostfix]
 	private static void Postfix()
 	{
+		LocalPartyRoom.EndSession();
 		PartyController.ResetAfterRun();
 	}
 }

@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace OnePersonManyCharacters;
@@ -87,6 +88,7 @@ public static class ModEntry
 			ReportPatched(harmony, typeof(EventSynchronizer), "ChooseLocalOption", "per-member event choices (LeaderEventChoicePatch)");
 			ReportPatched(harmony, typeof(RunManager), "Proceed", "room-exit gate (PartyRoomExitGatePatch)");
 			ReportPatched(harmony, typeof(RestSiteSynchronizer), "ChooseLocalOption", "per-member rest-site choices (SequentialRestSiteChoicePatch)");
+			ReportPatched(harmony, typeof(NGame), "StartNewMultiplayerRun", "local party launch diversion");
 		}
 		catch (System.Exception ex)
 		{
