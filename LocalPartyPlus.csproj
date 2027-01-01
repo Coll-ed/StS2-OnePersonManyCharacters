@@ -19,7 +19,7 @@
     <AssemblyName>OnePersonManyCharacters</AssemblyName>
     <RootNamespace>OnePersonManyCharacters</RootNamespace>
     <!-- 与 mod_manifest.json 的版本保持一致：启动日志读的就是程序集版本 -->
-    <Version>1.0.0</Version>
+    <Version>1.0.6</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <AppOutputBase>$(MSBuildProjectDirectory)\</AppOutputBase>
@@ -55,8 +55,9 @@
   <!-- 构建后暂存到 dist\（与 vendor 里的 mod 文件放一起，便于整包拷贝） -->
   <Target Name="StageToDist" AfterTargets="Build">
     <MakeDir Directories="$(DistDir)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)" ContinueOnError="WarnAndContinue" />
-    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(DistDir)" ContinueOnError="WarnAndContinue" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\mod\OnePersonManyCharacters.json" DestinationFolder="$(DistDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)" />
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(DistDir)" />
     <Message Text="[OnePersonManyCharacters] 暂存 → $(DistDir)" Importance="high" />
   </Target>
 

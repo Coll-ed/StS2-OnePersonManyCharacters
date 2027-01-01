@@ -100,7 +100,14 @@ internal static class PartyScreenFlow
 		{
 			return;
 		}
-		bool belongsToNext = MapOpenFor.Contains(next.NetId);
+        // A retained map flag must never cover a member's still-unconfirmed reward screen.
+        if (PartyRewardsFlow.PendingSetFor(next) != null)
+        {
+            MapOpenFor.Remove(next.NetId);
+            if (map.IsOpen) map.Close();
+            return;
+        }
+        bool belongsToNext = MapOpenFor.Contains(next.NetId);
 		if (map.IsOpen && !belongsToNext)
 		{
 			// 这是上一个人的地图：收掉。收的时候不能让它落到新操控者名下。

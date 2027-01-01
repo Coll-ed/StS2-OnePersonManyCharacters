@@ -44,7 +44,7 @@ internal static class PartyActChangeFlow
 			Player? mePlayer = runState.GetPlayer(me);
 			if (mePlayer != null)
 			{
-				PartyRewardsFlow.MarkConfirmed(PartyRewardsFlow.StackedSetFor(mePlayer));
+				PartyRewardsFlow.ConfirmFor(mePlayer);
 			}
 			// 回滚到 v0.23.5 的"兜底升幕"（用户 06:05 拍板）：
 			//   ① 还有队员没按过「继续」（PendingSetFor 的判据是"栈上未完成且未确认"，
@@ -74,7 +74,8 @@ internal static class PartyActChangeFlow
 					ModLog.Info($"Act change: member {needsRewards.NetId} has not confirmed their rewards yet — handing control over so they can confirm.", 1);
 					return;
 				}
-				ModLog.Warn($"Act change: could not switch to member {needsRewards.NetId} for their rewards; confirming on their behalf.", 1);
+				ModLog.Warn($"Act change: could not switch to member {needsRewards.NetId}; keeping confirmation pending.", 1);
+                return;
 			}
 			int confirmed = 0;
 			foreach (Player player in runState.Players)

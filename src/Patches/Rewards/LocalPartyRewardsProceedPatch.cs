@@ -29,22 +29,3 @@ internal static class LocalPartyRewardsProceedPatch
 	}
 }
 
-/// <summary>
-/// 回滚到 v0.23.5 的语义（用户 06:05 拍板）：这一份奖励**领完**就轮到下一个人。
-/// 0.23.6 删掉它以后，每个人的「继续」都得自己按，而升幕的确认就挂在那个按钮上 ——
-/// 两个人都按、日志却只记到一票，最后卡在 BOSS 房间出不了幕。
-/// v0.23.5 之所以没这事：领完自动换人 + 升幕时"没奖励的人替他确认"兜底。
-/// </summary>
-[HarmonyPatch(typeof(NRewardsScreen), "RewardCollectedFrom")]
-internal static class LocalPartyRewardsAutoAdvancePatch
-{
-	[HarmonyPostfix]
-	private static void Postfix(NRewardsScreen __instance)
-	{
-		if (!__instance.IsComplete)
-		{
-			return;
-		}
-		PartyRewardsFlow.TryAdvanceToNextMember();
-	}
-}

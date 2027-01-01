@@ -24,6 +24,7 @@ internal static class PartyRoomExitGatePatch
 	[HarmonyPrefix]
 	private static bool Prefix()
 	{
-		return PartyAutoAdvance.AllowRoomExit("proceed button");
+		if (PartyController.Active && PartySharedEventAnimationPatch.IsPlaying) return false;
+		return PartyRewardsFlow.AllowRoomExit() && PartyAutoAdvance.AllowRoomExit("proceed button");
 	}
 }

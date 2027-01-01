@@ -26,9 +26,10 @@ namespace OnePersonManyCharacters;
 [HarmonyPatch(typeof(NMultiplayerHostSubmenu), "StartHostAsync")]
 internal static class LocalPartyVanillaHostPatch
 {
-	internal const int MaxPlayers = 4;
+	internal const int MaxPlayers = 6;
 
-	internal const int LocalPort = 33771;
+	// 由系统分配空闲端口，避免和用户自己开的原版房间冲突。
+	internal const int LocalPort = 0;
 
 	[HarmonyPrefix]
 	private static bool Prefix(GameMode gameMode, bool isCustom, Control loadingOverlay, NSubmenuStack stack, ref Task __result)
@@ -45,7 +46,7 @@ internal static class LocalPartyVanillaHostPatch
 		catch
 		{
 		}
-		if (!ReferenceEquals(current, LocalPartyRoom.SoloHostSubmenu))
+		if (current == null || !ReferenceEquals(current, LocalPartyRoom.SoloHostSubmenu))
 		{
 			return true;
 		}
@@ -56,29 +57,21 @@ internal static class LocalPartyVanillaHostPatch
 	private static async Task StartLocalHostAsync(GameMode gameMode, bool isCustom, Control loadingOverlay, NSubmenuStack stack)
 	{
 		loadingOverlay.Visible = true;
-		LocalPartyRoom.BeginHostSession();
+		NetHostGameService? netService = null;
 		try
 		{
-			// 原版这一段外面是 try/finally，退出时无条件收掉 loading 遮罩。
-			// 少了它，成功进角色选择后遮罩仍盖在模式选择界面上，退回来就是"画面在、点不动"。
-			NetHostGameService netService = new NetHostGameService(PeerVersionInfo.LocalDefault());
-			try
-			{
-				netService.StartENetHost(LocalPort, MaxPlayers);
-			}
-			catch (Exception ex)
-			{
-				ModLog.Error($"Failed to start the local ENet host on port {LocalPort}: {ex}", 1);
-				throw;
-			}
-			ModLog.Info($"Local party lobby started on ENet port {LocalPort} (max {MaxPlayers}).", 1);
+			netService = new NetHostGameService(PeerVersionInfo.LocalDefault());
+			LocalPartyRoom.BeginHostSession(netService);
+			if (netService.StartENetHost(LocalPort, MaxPlayers) is { } error)
+				throw new InvalidOperationException($"本地小队建房失败：{error.GetReason()}");
+			ModLog.Info($"Local party loopback host started (max {MaxPlayers}).", 1);
 
 			// ---- 以下分派与原版 StartHostAsync 逐行对应，只把 4 换成 MaxPlayers ----
 			if (isCustom)
 			{
 				NCustomRunScreen customScreen = stack.GetSubmenuType<NCustomRunScreen>();
 				customScreen.InitializeMultiplayerAsHost(netService, MaxPlayers);
-				stack.Push(customScreen);
+				stack.Push(customScreen); LocalPartyRoom.BindOwnedScreen(customScreen);
 				return;
 			}
 			switch (gameMode)
@@ -87,28 +80,28 @@ internal static class LocalPartyVanillaHostPatch
 			{
 				NCharacterSelectScreen screen = stack.GetSubmenuType<NCharacterSelectScreen>();
 				screen.InitializeMultiplayerAsHost(netService, MaxPlayers);
-				stack.Push(screen);
+				stack.Push(screen); LocalPartyRoom.BindOwnedScreen(screen);
 				break;
 			}
 			case GameMode.Daily:
 			{
 				NDailyRunScreen screen = stack.GetSubmenuType<NDailyRunScreen>();
 				screen.InitializeMultiplayerAsHost(netService);
-				stack.Push(screen);
+				stack.Push(screen); LocalPartyRoom.BindOwnedScreen(screen);
 				break;
 			}
 			case GameMode.Blitz:
 			{
 				NBlitzScreen screen = stack.GetSubmenuType<NBlitzScreen>();
 				screen.InitializeMultiplayerAsHost(netService, MaxPlayers);
-				stack.Push(screen);
+				stack.Push(screen); LocalPartyRoom.BindOwnedScreen(screen);
 				break;
 			}
 			case GameMode.Dread:
 			{
 				NDreadScreen screen = stack.GetSubmenuType<NDreadScreen>();
 				screen.InitializeMultiplayerAsHost(netService, MaxPlayers);
-				stack.Push(screen);
+				stack.Push(screen); LocalPartyRoom.BindOwnedScreen(screen);
 				break;
 			}
 			default:
@@ -118,6 +111,8 @@ internal static class LocalPartyVanillaHostPatch
 		}
 		catch (Exception ex)
 		{
+			LocalPartyRoom.EndSession();
+			if (netService?.IsConnected == true) netService.Disconnect(NetError.Quit, now: true);
 			ModLog.Error($"Failed to open the vanilla local party lobby: {ex}", 1);
 			throw;
 		}

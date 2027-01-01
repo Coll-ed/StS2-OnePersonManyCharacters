@@ -213,7 +213,10 @@ internal static class LeaderEventChoicePatch
 			{
 				return;
 			}
-			EventModel target = synchronizer.GetEventForPlayer(player);
+			// Shared voting owns one native layout and its in-flight animation for the whole party.
+            // Rebinding a clone here destroys the vote container still used by the native tween.
+            if (synchronizer.IsShared) return;
+            EventModel target = synchronizer.GetEventForPlayer(player);
 			if (target == null || EventRoomModelField.GetValue(eventRoom) == target)
 			{
 				return;
@@ -266,7 +269,7 @@ internal static class LeaderEventChoicePatch
 			{
 				return; // 全队都投过了，交给原版
 			}
-			EventSynchronizerLocalPlayerIdField?.SetValue(synchronizer, next.NetId);
+			// Local player ids are rewritten only after SwitchTo accepts the hand-off.
 			ModLog.Info($"Event: shared vote handed to member {next.NetId}.", 1);
 			PartyController.SwitchTo(next, refreshCombatUi: false, showMessage: true);
 		}

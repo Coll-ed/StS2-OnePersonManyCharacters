@@ -9,6 +9,9 @@ using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
 using MegaCrit.Sts2.Core.Nodes.Screens.Dread;
+using MegaCrit.Sts2.Core.Nodes.Screens.Blitz;
+using MegaCrit.Sts2.Core.Nodes.Screens.CustomRun;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 
 namespace OnePersonManyCharacters;
 
@@ -16,11 +19,8 @@ namespace OnePersonManyCharacters;
 /// 选人屏幕的共用部分。
 ///
 /// 原版有四个屏幕摆的是同一套角色网格（<c>NCharacterSelectScreen</c> / <c>NDreadScreen</c> /
-/// <c>NBlitzScreen</c> / <c>NCustomRunScreen</c>），布局路径一致（<c>ModeScreen.cs</c> 里写死的
-/// <c>"CharSelectButtons/ButtonContainer"</c>），内部字段名也一致
-/// （<c>_charButtonContainer</c> / <c>_backButton</c> / <c>_embarkButton</c> /
-/// <c>_readyAndWaitingContainer</c> / <c>_unreadyButton</c>）。
-///
+/// <c>NBlitzScreen</c> / <c>NCustomRunScreen</c>）。自定义的网格嵌套在 LeftContainer，
+/// 确认按钮名为 _confirmButton。按实例字段读取，避免依赖某一张界面的节点路径。
 /// 所以这里统一按 **Node + 反射** 取，不再按具体类写死 —— 之前只挂了 <c>NCharacterSelectScreen</c>，
 /// 结果**恐惧模式（Dread）选人界面**里点角色卡不会指派给"当前编辑对象"、
 /// 点了准备之后网格还被原来的逻辑锁死，表现就是"切不了玩家"。
@@ -32,8 +32,24 @@ internal static class PartyCharSelect
 		return (screen == null) ? null : AccessTools.Field(screen.GetType(), name);
 	}
 
+	internal static IEnumerable<MethodBase> AdditionalScreens(string method)
+	{
+		foreach (var screen in new[] { typeof(NDreadScreen), typeof(NBlitzScreen), typeof(NCustomRunScreen) })
+			yield return AccessTools.Method(screen, method);
+	}
+
+	internal static NRemoteLobbyPlayerContainer? PlayerRows(Node? screen)
+	{
+		if (screen == null || !GodotObject.IsInstanceValid(screen)) return null;
+		return Field(screen, "_remotePlayerContainer")?.GetValue(screen) as NRemoteLobbyPlayerContainer;
+	}
+
+	internal static bool OwnsScreen(Node screen) =>
+		LocalPartyRoom.IsActive && ReferenceEquals(Field(screen, "_lobby")?.GetValue(screen), LocalPartyRoom.Lobby);
+
 	internal static Control? Container(Node? screen)
 	{
+		if (screen is MegaCrit.Sts2.Core.Nodes.Screens.DailyRun.NDailyRunScreen) return null;
 		return Field(screen, "_charButtonContainer")?.GetValue(screen) as Control;
 	}
 
@@ -133,7 +149,7 @@ internal static class PartyCharacterAssign
 		}
 		CharacterModel? savedLocalCharacter = _savedLocalCharacter;
 		// Suppress 只挡"我们的写入"，挡不住原版：程序化选卡时原版照样会改本机玩家，必须改回来
-		if (Suppress)
+		if (Suppress || charSelectButton.Character == null || charSelectButton.IsLocked)
 		{
 			if (savedLocalCharacter != null)
 			{
@@ -162,57 +178,60 @@ internal static class PartyCharacterAssign
 	}
 }
 
-// ---- 恐惧模式（Dread）：跟标准选人界面是同一个东西的复制品，逻辑一样，只是类不同 ----
+// 恐惧、疾速、自定义各有独立的选人、准备与界面生命周期。
 
-[HarmonyPatch(typeof(NDreadScreen), "SelectCharacter")]
-internal static class PartyDreadCharacterAssignPatch
+[HarmonyPatch]
+internal static class PartyModeCharacterAssignPatch
 {
+	private static IEnumerable<MethodBase> TargetMethods() => PartyCharSelect.AdditionalScreens("SelectCharacter");
+
 	[HarmonyPrefix]
-	private static void Prefix(NDreadScreen __instance, NCharacterSelectButton charSelectButton)
+	private static void Prefix(Node __instance, NCharacterSelectButton charSelectButton)
 	{
-		if (LocalPartyRoom.IsActive)
+		if (PartyCharSelect.OwnsScreen(__instance))
 		{
 			PartyCharacterAssign.BeforeAssign();
 		}
 	}
 
 	[HarmonyPostfix]
-	private static void Postfix(NDreadScreen __instance, NCharacterSelectButton charSelectButton)
+	private static void Postfix(Node __instance, NCharacterSelectButton charSelectButton)
 	{
-		if (LocalPartyRoom.IsActive)
+		if (PartyCharSelect.OwnsScreen(__instance))
 		{
 			PartyCharacterAssign.AfterAssign(__instance, charSelectButton);
 		}
 	}
 }
 
-[HarmonyPatch(typeof(NDreadScreen), "OnSubmenuOpened")]
-internal static class PartyDreadScreenBindPatch
+[HarmonyPatch]
+internal static class PartyModeScreenBindPatch
 {
+	private static IEnumerable<MethodBase> TargetMethods() => PartyCharSelect.AdditionalScreens("OnSubmenuOpened");
+
 	[HarmonyPostfix]
-	private static void Postfix(NDreadScreen __instance)
+	private static void Postfix(Node __instance)
 	{
 		if (!LocalPartyRoom.IsLocalRoom)
 		{
 			return;
 		}
-		// 恐惧界面自己持有 _lobby。正常路径是邀请按钮 Initialize 时绑定房间，但不同模式的界面结构有差异，
-		// 这里兜一次底：房间没绑上 → 成员行永远不会出现，"切玩家"自然无从谈起。
-		if (LocalPartyRoom.Lobby == null && AccessTools.Field(typeof(NDreadScreen), "_lobby")?.GetValue(__instance) is StartRunLobby lobby)
-		{
-			LocalPartyRoom.Bind(lobby);
-		}
+		if (AccessTools.Field(__instance.GetType(), "_lobby")?.GetValue(__instance) is not StartRunLobby lobby ||
+			!ReferenceEquals(lobby.NetService, LocalPartyRoom.OwnedHost)) return;
+		if (LocalPartyRoom.Lobby == null) LocalPartyRoom.Bind(lobby);
 		LocalPartyRoom.BindScreen(__instance);
 	}
 }
 
-[HarmonyPatch(typeof(NDreadScreen), "OnEmbarkPressed")]
-internal static class PartyDreadEmbarkPatch
+[HarmonyPatch]
+internal static class PartyModeEmbarkPatch
 {
+	private static IEnumerable<MethodBase> TargetMethods() => PartyCharSelect.AdditionalScreens("OnEmbarkPressed");
+
 	[HarmonyPostfix]
-	private static void Postfix(NDreadScreen __instance)
+	private static void Postfix(Node __instance)
 	{
-		if (LocalPartyRoom.IsActive)
+		if (PartyCharSelect.OwnsScreen(__instance))
 		{
 			PartyCharSelect.RestoreAfterReady(__instance);
 		}

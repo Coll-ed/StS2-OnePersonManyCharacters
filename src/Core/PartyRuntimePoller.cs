@@ -82,6 +82,9 @@ internal static class PartyRuntimePoller
 		// 33ms 后又被踢回去 —— 看起来就是"切换后切不回去了"。
 		// 自动换人只挂在原版 CombatManager.PlayerEndedTurn 事件上（每人每回合只触发一次）。
 		EnsurePassiveUiFollowsLocalPlayer();
+		// 模组怪物若复用原版 SwipePower / %StolenCardPos 在自己招式中偷牌，不会经过
+		// ThievingHopper.ThieveryMove 的 postfix；轮询按 power 数据做廉价指纹兜底刷新。
+		PartyStolenCardViews.Sync(LocalContext.NetId);
 		// 切人时正赶上出牌/选牌 → 那次 UI 重绑被推迟，这里在它结束后补上（不能让切人白切）
 		CombatUiRebinder.RetryPendingRebind();
 		CombatUiRebinder.RefreshIfDesynchronized();
@@ -204,7 +207,7 @@ internal static class PartyRuntimePoller
 			return;
 		}
 		RestSiteSynchronizer synchronizer = RunManager.Instance.RestSiteSynchronizer;
-		if (runState.Players.Any((Player player) => synchronizer.GetOptionsForPlayer(player).Count > 0))
+		if (synchronizer != null && runState.Players.Any(player => SequentialRestSiteChoicePatch.HasChoice(synchronizer, player)))
 		{
 			if (((NClickableControl)instance.ProceedButton).IsEnabled)
 			{

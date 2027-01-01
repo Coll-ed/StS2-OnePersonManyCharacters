@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Threading;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Godot;
@@ -53,8 +55,6 @@ internal static class PartyRewardsFlow
 {
 	private static readonly FieldInfo RewardsSetField = AccessTools.Field(typeof(NRewardsScreen), "_rewardsSet");
 
-	private static readonly FieldInfo CardCompletionField = AccessTools.Field(typeof(NCardRewardSelectionScreen), "_completionSource");
-
 	private static readonly FieldInfo RewardStatesField = AccessTools.Field(typeof(RewardsSetSynchronizer), "_rewardStates");
 
 	private static readonly Type? PlayerRewardStateType = typeof(RewardsSetSynchronizer).GetNestedType("PlayerRewardState", BindingFlags.NonPublic);
@@ -80,10 +80,130 @@ internal static class PartyRewardsFlow
 	private static ConditionalWeakTable<RewardsSet, object> ConfirmedSets = new ConditionalWeakTable<RewardsSet, object>();
 
 	private static readonly object ConfirmedMarker = new object();
+    private static readonly Dictionary<RewardsSet, NRewardsScreen> Suspended = new();
+    private static NRewardsScreen? _suspending;
+    private static readonly object SelectionGate = new();
+    private static int _rewardSelections;
+    private static int _selectionEpoch;
+    private static readonly MethodInfo? BeforeRoomExitMethod = AccessTools.Method(typeof(NRewardsScreen), "BeforeRoomExit");
+
+    internal static bool CanSwitchTo(Player player)
+    {
+        if (!PartyController.Active || LocalContext.NetId == player.NetId) return true;
+        var open = FindOpenRewardsScreen();
+        var stack = NOverlayStack.Instance;
+        // Do not cancel an in-flight selection or move its player context underneath another mod.
+        if (Volatile.Read(ref _rewardSelections) > 0 ||
+            (open != null && (stack?.Peek() != open || BeforeRoomExitMethod == null ||
+                RewardsSetField?.GetValue(open) is not RewardsSet)))
+        {
+            PartyController.ShowPartyNotice("请先完成当前奖励选择 / Finish the current reward selection");
+            return false;
+        }
+        return true;
+    }
+
+    internal static int BeginRewardSelection()
+    {
+        if (!PartyController.Active) return -1;
+        lock (SelectionGate)
+        {
+            _rewardSelections++;
+            return _selectionEpoch;
+        }
+    }
+
+    internal static async Task AwaitRewardSelection(Task task, int epoch)
+    {
+        try { await task; }
+        finally
+        {
+            lock (SelectionGate)
+                if (epoch == _selectionEpoch && _rewardSelections > 0) _rewardSelections--;
+        }
+    }
+
+    internal static async Task<bool> AwaitRewardSelection(Task<bool> task, int epoch)
+    {
+        try { return await task; }
+        finally
+        {
+            lock (SelectionGate)
+                if (epoch == _selectionEpoch && _rewardSelections > 0) _rewardSelections--;
+        }
+    }
+
+    private static void FreeSuspended(bool all)
+    {
+        foreach (var pair in Suspended.ToArray())
+        {
+            if (!all && !IsConfirmed(pair.Key)) continue;
+            Suspended.Remove(pair.Key);
+            if (GodotObject.IsInstanceValid(pair.Value) && !pair.Value.IsQueuedForDeletion())
+                pair.Value.QueueFree();
+        }
+    }
+
+    private static bool Suspend(NOverlayStack stack, NRewardsScreen screen, RewardsSet set)
+    {
+        if (BeforeRoomExitMethod == null || stack.Peek() != screen ||
+            !GodotObject.IsInstanceValid(screen) || screen.IsQueuedForDeletion()) return false;
+        _suspending = screen;
+        try
+        {
+            // Native Remove still manages backstop, focus and overlay stack notifications.
+            // The scoped close hook only suppresses QueueFree for this exact screen.
+            stack.Remove(screen);
+            if (screen.IsQueuedForDeletion()) return false;
+            if (ReferenceEquals(screen.GetParent(), stack)) stack.RemoveChild(screen);
+            Suspended[set] = screen;
+            return true;
+        }
+        finally { _suspending = null; }
+    }
+
+    internal static bool TrySuspendNativeClose(NRewardsScreen screen)
+    {
+        if (!ReferenceEquals(screen, _suspending) || BeforeRoomExitMethod == null) return false;
+        // Match native close's event unsubscription. On re-push AfterOverlayOpened subscribes again.
+        if (RunManager.Instance?.RewardsSetSynchronizer is { } sync)
+        {
+            var callback = (Action)BeforeRoomExitMethod.CreateDelegate(typeof(Action), screen);
+            sync.RewardsSkippedDuringRoomExit -= callback;
+        }
+        return true;
+    }
+
+    internal static List<Reward> GetDisplayRewards(IEnumerable<Reward> rewards) =>
+        PartyController.Active ? rewards.Where(r => !r.SuccessfullySelected).ToList() : rewards.ToList();
+
+    internal static bool AllowRoomExit()
+    {
+        if (!PartyController.Active || PartyController.RunState is not { } run) return true;
+        var current = run.GetPlayer(LocalContext.NetId.GetValueOrDefault());
+        var next = run.Players.FirstOrDefault(p => !p.Creature.IsDead && PendingSetFor(p) != null);
+        if (next == null) return true;
+        if (next == current)
+        {
+            if (FindOpenRewardsScreen() == null) ShowPendingFor(next);
+        }
+        else PartyController.SwitchTo(next, false, true);
+        return false;
+    }
+
+    internal static void ConfirmFor(Player player)
+    {
+        var shown = FindOpenRewardsScreen();
+        if (shown != null && RewardsSetField?.GetValue(shown) is RewardsSet set && set.Player == player)
+            MarkConfirmed(set);
+        // Never mark an unshown set confirmed merely because it exists in the backend.
+    }
 
 	internal static void Reset()
 	{
-		ConfirmedSets = new ConditionalWeakTable<RewardsSet, object>();
+		FreeSuspended(true);
+        lock (SelectionGate) { _selectionEpoch++; _rewardSelections = 0; }
+        ConfirmedSets = new ConditionalWeakTable<RewardsSet, object>();
 		_advancing = false;
 	}
 
@@ -99,18 +219,22 @@ internal static class PartyRewardsFlow
 		}
 		try
 		{
-			CancelForeignCardReward();
+			// Ongoing reward selections are guarded before changing player context.
 			NRewardsScreen? open = FindOpenRewardsScreen();
 			RewardsSet? shown = (open != null) ? RewardsSetField?.GetValue(open) as RewardsSet : null;
 			if (shown != null && shown.Player == player)
 			{
 				return;
 			}
-			if (open != null)
-			{
-				// 只收起界面，不完成它：这份奖励还留在后端栈上，切回这名角色时再弹出来
-				NOverlayStack.Instance?.Remove(open);
-			}
+            if (open != null && NOverlayStack.Instance is { } stack)
+            {
+                if (shown != null && !IsConfirmed(shown) && BelongsToCurrentRoom(shown))
+                {
+                    if (!Suspend(stack, open, shown))
+                        throw new InvalidOperationException("Cannot suspend active reward screen safely.");
+                }
+                else stack.Remove(open);
+            }
 			if (ShowPendingFor(player))
 			{
 				return;
@@ -143,7 +267,7 @@ internal static class PartyRewardsFlow
 		// 而它自己又会 SwitchTo → OnLocalPlayerChanged → ShowPendingFor → HideAlreadyTaken → RewardCollectedFrom。
 		if (_advancing)
 		{
-			return false;
+			return true;
 		}
 		RunState? runState = PartyController.RunState;
 		if (runState == null)
@@ -158,8 +282,13 @@ internal static class PartyRewardsFlow
 			Player? mePlayer = runState.GetPlayer(me);
 			if (mePlayer != null)
 			{
-				MarkConfirmed(StackedSetFor(mePlayer));
-			}
+				ConfirmFor(mePlayer);
+                if (PendingSetFor(mePlayer) != null)
+                {
+                    if (FindOpenRewardsScreen() == null) ShowPendingFor(mePlayer);
+                    return true;
+                }
+            }
 			foreach (Player player in runState.Players)
 			{
 				if (player.NetId == me || player.Creature.IsDead)
@@ -176,8 +305,8 @@ internal static class PartyRewardsFlow
 				if (LocalContext.NetId != player.NetId)
 				{
 					// 切不过去就别拦着退房，否则玩家会卡在一张已经点过「继续」的界面上
-					ModLog.Warn($"Could not switch to member {player.NetId} for their rewards; letting the room exit proceed.", 1);
-					return false;
+					ModLog.Warn($"Could not switch to member {player.NetId}; keeping rewards pending.", 1);
+					return true;
 				}
 				ModLog.Info($"Rewards ({reason}): member {player.NetId} has not confirmed their rewards yet — showing theirs before leaving the room.", 1);
 				return true;
@@ -212,28 +341,16 @@ internal static class PartyRewardsFlow
 			return false;
 		}
 		bool isTerminal = set.Room is CombatRoom;
-		NRewardsScreen screen = NRewardsScreen.ShowScreen(set, isTerminal, player.RunState);
-		HideAlreadyTaken(screen);
+		if (Suspended.TryGetValue(set, out var existing))
+        {
+            if (!GodotObject.IsInstanceValid(existing) || existing.IsQueuedForDeletion())
+                throw new InvalidOperationException("A suspended reward screen was unexpectedly disposed.");
+            NOverlayStack.Instance.Push(existing);
+            Suspended.Remove(set);
+        }
+        else NRewardsScreen.ShowScreen(set, isTerminal, player.RunState);
 		ModLog.Info($"Rewards: showing rewards for member {player.NetId} ({set.Rewards.Count} entries, terminal={isTerminal}).", 1);
 		return true;
-	}
-
-	// 同一份奖励可能被弹两次（切走再切回来）。原版按钮不知道自己已经领过，
-	// 再点一次会重复领取 —— 所以弹出来以后先把"已经领走"的按钮按原版路径收掉。
-	private static void HideAlreadyTaken(NRewardsScreen screen)
-	{
-		Node? container = screen.GetNodeOrNull<Node>("%RewardsContainer");
-		if (container == null)
-		{
-			return;
-		}
-		foreach (NRewardButton button in ((IEnumerable)container.GetChildren()).OfType<NRewardButton>().ToList())
-		{
-			if (button.Reward != null && button.Reward.SuccessfullySelected)
-			{
-				screen.RewardCollectedFrom(button);
-			}
-		}
 	}
 
 	private static NRewardsScreen? FindOpenRewardsScreen()
@@ -243,32 +360,7 @@ internal static class PartyRewardsFlow
 		{
 			return null;
 		}
-		return ((IEnumerable)((Node)stack).GetChildren()).OfType<NRewardsScreen>().LastOrDefault();
-	}
-
-	/// <summary>
-	/// 上一个操控者点了"卡牌奖励"还在选的时候被切走：把选牌按"取消"结束。
-	/// 直接 QueueFree 掉界面的话，原版那段 await 会吃到 TaskCanceledException，
-	/// 而给它一个 null 结果，原版会自己收起界面、把这张奖励原样留在奖励栏里，切回来还能再选。
-	///
-	/// 注意：这条路径**不**会给 set 记"已确认" —— 玩家是被切走的，不是自己按了「继续」，
-	/// 切回来还要能把这张牌补上。
-	/// </summary>
-	private static void CancelForeignCardReward()
-	{
-		NOverlayStack? stack = NOverlayStack.Instance;
-		if (stack == null)
-		{
-			return;
-		}
-		foreach (NCardRewardSelectionScreen card in ((IEnumerable)((Node)stack).GetChildren()).OfType<NCardRewardSelectionScreen>().ToList())
-		{
-			if (CardCompletionField?.GetValue(card) is TaskCompletionSource<int?> source && !source.Task.IsCompleted)
-			{
-				source.SetResult(null);
-				ModLog.Info("Rewards: cancelled the previous member's open card pick (the reward stays in their reward list).", 1);
-			}
-		}
+		return ((IEnumerable)((Node)stack).GetChildren()).OfType<NRewardsScreen>().LastOrDefault(s => GodotObject.IsInstanceValid(s) && !s.IsQueuedForDeletion());
 	}
 
 	/// <summary>
@@ -276,12 +368,15 @@ internal static class PartyRewardsFlow
 	/// </summary>
 	internal static RewardsSet? PendingSetFor(Player player)
 	{
-		RewardsSet? set = StackedSetFor(player);
-		if (set == null)
-		{
-			return null;
-		}
-		return IsConfirmed(set) ? null : set;
+        // The backend can complete a set before the terminal screen has been explicitly confirmed.
+        var displayed = FindOpenRewardsScreen();
+        if (displayed != null && RewardsSetField?.GetValue(displayed) is RewardsSet current &&
+            current.Player == player && !IsConfirmed(current) && BelongsToCurrentRoom(current)) return current;
+        RewardsSet? set = StackedSetFor(player);
+        if (set != null && !IsConfirmed(set) && BelongsToCurrentRoom(set)) return set;
+        foreach (var suspended in Suspended.Keys)
+            if (suspended.Player == player && !IsConfirmed(suspended) && BelongsToCurrentRoom(suspended)) return suspended;
+        return null;
 	}
 
 	/// <summary>
@@ -398,6 +493,7 @@ internal static class PartyRewardsFlow
 		{
 			ModLog.Info($"Rewards: settled {closed} left-over reward set(s) ({reason}).", 1);
 		}
+		FreeSuspended(includeUnconfirmed);
 		return closed;
 	}
 
@@ -414,4 +510,56 @@ internal static class PartyRewardsFlow
 		}
 		return ReferenceEquals(set.Room, room);
 	}
+}
+
+
+[HarmonyPatch(typeof(NRewardsScreen), nameof(NRewardsScreen.AfterOverlayClosed))]
+internal static class PartyRewardScreenSuspendPatch
+{
+    private static bool Prefix(NRewardsScreen __instance) => !PartyRewardsFlow.TrySuspendNativeClose(__instance);
+}
+
+[HarmonyPatch(typeof(NRewardButton), "GetReward")]
+internal static class PartyRewardSelectionLifetimePatch
+{
+    private static void Prefix(out int __state) => __state = PartyRewardsFlow.BeginRewardSelection();
+    private static void Postfix(int __state, ref Task __result)
+    {
+        if (__state >= 0) __result = PartyRewardsFlow.AwaitRewardSelection(__result, __state);
+    }
+}
+
+[HarmonyPatch(typeof(NRewardsScreen), nameof(NRewardsScreen._Ready))]
+internal static class PartyRewardDisplayFilterPatch
+{
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        foreach (var instruction in instructions)
+        {
+            if (instruction.operand is MethodInfo method && method.DeclaringType == typeof(Enumerable) &&
+                method.Name == nameof(Enumerable.ToList) && method.IsGenericMethod &&
+                method.GetGenericArguments().SequenceEqual(new[] { typeof(Reward) }))
+            {
+                yield return new CodeInstruction(OpCodes.Call,
+                    AccessTools.Method(typeof(PartyRewardsFlow), nameof(PartyRewardsFlow.GetDisplayRewards)))
+                    .MoveLabelsFrom(instruction).MoveBlocksFrom(instruction);
+            }
+            else yield return instruction;
+        }
+    }
+}
+
+
+[HarmonyPatch(typeof(RewardsSetSynchronizer), nameof(RewardsSetSynchronizer.SelectLocalReward))]
+internal static class PartyRewardBackendSelectionLifetimePatch
+{
+    private static void Prefix(RewardsSetSynchronizer __instance, out int __state)
+    {
+        __state = PartyController.Active && ReferenceEquals(__instance, RunManager.Instance.RewardsSetSynchronizer)
+            ? PartyRewardsFlow.BeginRewardSelection() : -1;
+    }
+    private static void Postfix(int __state, ref Task<bool> __result)
+    {
+        if (__state >= 0) __result = PartyRewardsFlow.AwaitRewardSelection(__result, __state);
+    }
 }

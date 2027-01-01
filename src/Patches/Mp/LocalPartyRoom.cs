@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
@@ -53,6 +54,7 @@ internal static class LocalPartyRoom
 	///     仍要凭它认出“这是我们的本地小队房”，否则会掉回原版多人 Host 开局并留下没有 RunLobby 的假单机。
 	/// </summary>
 	internal static StartRunLobby? OwnedLobby { get; private set; }
+	internal static INetGameService? OwnedHost { get; private set; }
 
 	/// <summary>本次会话是否由本模组的本地小队入口创建（跨大厅清理保留到对局结束）。</summary>
 	internal static bool IsLocalHostSession { get; private set; }
@@ -71,6 +73,27 @@ internal static class LocalPartyRoom
 		_screen = screen;
 	}
 
+	internal static void BindOwnedScreen(Node screen)
+	{
+		if (!IsLocalRoom ||
+			AccessTools.Field(screen.GetType(), "_lobby")?.GetValue(screen) is not StartRunLobby lobby ||
+			!ReferenceEquals(lobby.NetService, OwnedHost)) return;
+		if (!ReferenceEquals(Lobby, lobby)) Bind(lobby);
+		BindScreen(screen);
+		var panel = PartyCharSelect.PlayerRows(screen);
+		if (panel == null) return;
+		var rows = panel.GetNodeOrNull<Node>("Container");
+		if (rows != null)
+		{
+			foreach (var child in rows.GetChildren(false))
+				if (child is NRemoteLobbyPlayer row && !row.IsQueuedForDeletion())
+					LocalPartyRowClickPatch.BindRow(row);
+			RequestRowRelayout(rows, "owned host screen initialized");
+		}
+		if (panel.GetNodeOrNull<NInvitePlayersButton>("%InviteButton") is { } button)
+			LocalPartyInviteVisibilityPatch.ForceShow(button);
+	}
+
 	internal static StartRunLobbyPlayer? GetEditTarget(StartRunLobby lobby)
 	{
 		int index = lobby.Players.FindIndex((StartRunLobbyPlayer p) => p.id == EditTargetNetId);
@@ -86,7 +109,7 @@ internal static class LocalPartyRoom
 	internal static string DescribeRows()	{
 		try
 		{
-			NRemoteLobbyPlayerContainer? container = _screen?.GetNodeOrNull<NRemoteLobbyPlayerContainer>("RemotePlayerContainer");
+			NRemoteLobbyPlayerContainer? container = PartyCharSelect.PlayerRows(_screen);
 			if (container == null)
 			{
 				return "rows=<no container>";
@@ -133,13 +156,16 @@ internal static class LocalPartyRoom
 		{
 			try
 			{
-				if (!GodotObject.IsInstanceValid(container))
+				if (!LocalPartyRoom.IsActive || !GodotObject.IsInstanceValid(container) || !container.IsInsideTree())
 				{
 					return;
 				}
 				// 先停抖动（它每帧写 Position，会把下面的排布又盖掉），再让容器按真实行高重排一次。
 				CancelRowShakes();
 				container.QueueSort();
+				// 原版 FlowContainer 会在第 5 行自动换列，保留其字体和点击区域。
+				if (container.GetParent().GetNodeOrNull<NInvitePlayersButton>("%InviteButton") is { } button)
+					LocalPartyInviteVisibilityPatch.ForceShow(button);
 				ModLog.Info($"[rows] relayout after {reason} → {DescribeRows()}", 1);
 			}
 			catch (Exception ex)
@@ -151,7 +177,7 @@ internal static class LocalPartyRoom
 
 	internal static void RequestRowRelayoutFromScreen(string reason)
 	{
-		NRemoteLobbyPlayerContainer? container = _screen?.GetNodeOrNull<NRemoteLobbyPlayerContainer>("RemotePlayerContainer");
+		NRemoteLobbyPlayerContainer? container = PartyCharSelect.PlayerRows(_screen);
 		RequestRowRelayout(container?.GetNodeOrNull<Node>("Container"), reason);
 	}
 
@@ -172,7 +198,7 @@ internal static class LocalPartyRoom
 	{
 		try
 		{
-			NRemoteLobbyPlayerContainer? container = _screen?.GetNodeOrNull<NRemoteLobbyPlayerContainer>("RemotePlayerContainer");
+			NRemoteLobbyPlayerContainer? container = PartyCharSelect.PlayerRows(_screen);
 			Node? list = container?.GetNodeOrNull<Node>("Container");
 			if (list == null)
 			{
@@ -216,7 +242,7 @@ internal static class LocalPartyRoom
 		{
 			return;
 		}
-		Node? container = _screen.GetNodeOrNull<Node>("CharSelectButtons/ButtonContainer");
+		Node? container = PartyCharSelect.Container(_screen);
 		if (container == null)
 		{
 			return;
@@ -226,7 +252,7 @@ internal static class LocalPartyRoom
 		{
 			foreach (Node child in container.GetChildren(false))
 			{
-				if (child is NCharacterSelectButton button && ((AbstractModel)button.Character).Id == ((AbstractModel)character).Id)
+				if (child is NCharacterSelectButton button && button.Character?.Id == character.Id)
 				{
 					button.Select();
 					break;
@@ -338,6 +364,7 @@ internal static class LocalPartyRoom
 
 	internal static void Bind(StartRunLobby lobby)
 	{
+		if (!ReferenceEquals(lobby.NetService, OwnedHost)) return;
 		Lobby = lobby;
 		OwnedLobby = lobby;
 		IsLocalHostSession = true;
@@ -356,8 +383,10 @@ internal static class LocalPartyRoom
 	}
 
 	/// <summary>本模组入口开始创建 ENet 本地房时调用：开启一个跨大厅清理保留的本地小队会话。</summary>
-	internal static void BeginHostSession()
+	internal static void BeginHostSession(INetGameService host)
 	{
+		_screen = null;
+		OwnedHost = host;
 		Lobby = null;
 		OwnedLobby = null;
 		IsLocalRoom = true;
@@ -369,6 +398,7 @@ internal static class LocalPartyRoom
 	{
 		Reset();
 		OwnedLobby = null;
+		OwnedHost = null;
 		IsLocalHostSession = false;
 		SoloHostSubmenu = null;
 		_screen = null;
@@ -394,7 +424,7 @@ internal static class LocalPartyRoom
 			ModLog.Error("StartRunLobby.TryAddPlayerInFirstAvailableSlot not found on this build.", 1);
 			return false;
 		}
-		if (lobby.Players.Count >= LocalPartyVanillaHostPatch.MaxPlayers)
+		if (!ReferenceEquals(lobby, Lobby) || lobby.Players.Count >= LocalPartyVanillaHostPatch.MaxPlayers)
 		{
 			return false;
 		}
@@ -436,7 +466,7 @@ internal static class LocalPartyRoom
 		{
 			return false;
 		}
-		if (lobby.Players.Count <= 1)
+		if (!ReferenceEquals(lobby, Lobby) || playerId == lobby.LocalPlayer.id || lobby.Players.Count <= 1)
 		{
 			return false;
 		}
@@ -513,7 +543,7 @@ internal static class LocalPartyInviteInitPatch
 	[HarmonyPostfix]
 	private static void Postfix(NInvitePlayersButton __instance, StartRunLobby lobby)
 	{
-		if (!LocalPartyRoom.IsLocalRoom || lobby == null)
+		if (!LocalPartyRoom.IsLocalRoom || lobby == null || !ReferenceEquals(lobby.NetService, LocalPartyRoom.OwnedHost))
 		{
 			return;
 		}
@@ -567,7 +597,7 @@ internal static class LocalPartyInviteVisibilityPatch
 		{
 			return;
 		}
-		container.Visible = true;
+		container.Visible = LocalPartyRoom.Lobby!.Players.Count < LocalPartyVanillaHostPatch.MaxPlayers;
 		Retitle(container);
 	}
 
@@ -614,6 +644,7 @@ internal static class LocalPartyRowRemovedTracePatch
 		if (LocalPartyRoom.IsActive)
 		{
 			ModLog.Info($"[rows] -id={player.id} after disconnect → {LocalPartyRoom.DescribeRows()}", 1);
+			LocalPartyRoom.RequestRowRelayout(__instance.GetNodeOrNull<Node>("Container"), "a row was removed");
 		}
 	}
 }
@@ -705,10 +736,13 @@ internal static class LocalPartyStartRunPatch
 		List<CharacterModel> characters = players.Select((Player p) => p.Character).ToList();
 		List<string> names = characters.Select((CharacterModel c, int i) => $"P{i + 1}").ToList();
 		ModLog.Info($"Room start diverted to the local singleplayer party: {string.Join(", ", characters.Select((CharacterModel c) => ((AbstractModel)c).Id.Entry))}", 1);
-		PartyController.ConfigureNextParty(characters, names);
+		if (gameMode != GameMode.Daily)
+			PartyController.ConfigureNextParty(characters, names);
 		LocalPartyRoom.Reset();
 		// 单机开局要一个"正统房主"当 leader：用 socket 房主那名玩家，别赌 players[0] 的顺序
 		Player leader = players.FirstOrDefault((Player p) => p.NetId == lobby.NetService.NetId) ?? players[0];
+		if (gameMode == GameMode.Daily)
+			PartyController.ConfigureNextDailyParty(new[] { leader }.Concat(players.Where(p => !ReferenceEquals(p, leader))).ToArray(), names);
 		__result = StartSingleplayer(__instance, leader, shouldSave, acts, modifiers, seed, gameMode, isCustom, ascensionLevel, dailyTime);
 		return false;
 	}

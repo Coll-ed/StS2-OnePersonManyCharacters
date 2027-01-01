@@ -1,12 +1,13 @@
 # 单人操控多名角色 (One Person, Many Characters)
 
-单人操控 2–6 名角色的《杀戮尖塔 2》模组。整局按「多个本地客户端」跑原版多人流程，**不新增自绘界面**
+单人操控 2–6 名角色的《杀戮尖塔 2》模组。在回环地址建立本地大厅，开局后通过单机服务复用原版多人流程，**不新增自绘界面**
 （唯一例外是一颗复制原版按钮样式的「切换队员」按钮）。
 
 Play a 2–6 character party by yourself in *Slay the Spire 2*. The whole run reuses the vanilla
 multiplayer flow with local fake clients — no custom-drawn UI.
 
-- 游戏版本：**0.114.0**（sts2 0.1.0.0 / .NET 9 / Godot 4.5.1）
+- 游戏版本：**0.115.0**（sts2 0.1.0.0 / .NET 9 / Godot 4.5.1）
+- 模组版本 1.0.5
 - 模组 id：`OnePersonManyCharacters`
 - 作者：[@Coll-ed](https://github.com/Coll-ed)
 - 许可：MIT（见 `LICENSE`）
@@ -28,11 +29,11 @@ multiplayer flow with local fake clients — no custom-drawn UI.
 
 ## 安装
 
-1. **零依赖**：不需要 BaseLib，也不需要任何其他模组。
+1. **安装并启用 BaseLib**。当前使用 3.4.10 验证。
 2. 把 `OnePersonManyCharacters.dll` / `.pck` / `.json`（以及 `.pdb`，可选）放进
    `Slay the Spire 2/mods/OnePersonManyCharacters/`。
 3. 启动游戏，主菜单会出现「单人操控多名角色」。
-   `config.ini` / `settings.json` 首次启动自动生成，不用手动建。
+   `config.ini` / `settings.json` 和 BaseLib 配置文件在更新时请保留。
 
 > 不要和本模组的旧版本（`LocalParty` 这个 id）同时装：两个都带「单人组队」时，控制权会互相抢。
 
@@ -52,7 +53,9 @@ multiplayer flow with local fake clients — no custom-drawn UI.
 - `log = true`：输出全部诊断日志（组队、换人、奖励交接、补丁自检……），排查问题时用。
 - 文件不存在时启动会自动生成一份默认的（就上面这段）。
 
-### `mods/OnePersonManyCharacters/config.ini` —— 玩法参数
+### `mods/OnePersonManyCharacters/config.ini` —— 旧配置迁移
+
+在 BaseLib 的模组设置页调整玩法参数。
 
 ```ini
 [party]
@@ -69,14 +72,14 @@ pwsh -File build.ps1 -Clean      # dotnet build → dist\OnePersonManyCharacters
 pwsh -File install.ps1 -Apply    # 拷进游戏 mods 目录
 ```
 
-引用全部来自 `..\_refs\`（sts2.dll / 0Harmony.dll），不触碰游戏安装目录。
+引用全部来自 `..\_refs\`（sts2.dll / 0Harmony.dll / BaseLib.dll），不触碰游戏安装目录。
 `tools\MakePck` 用来程序化生成 `.pck`（本地化 + 图标），`tools\verify-changes.ps1`
 对编出来的 dll 做结构断言，`tools\selfcheck.ps1` 做端到端自检（含对 `vendor\` 里一份旧构建样本的反向对照，
 该目录只用于本地校验，不进发布包）。
 
 ## 已知限制
 
-- 火堆界面不做按人重绑（切人后界面仍显示上一位的选项），靠"选完交接"绕开。
+- 火堆切人会刷新当前角色可用的选项，已选完和阵亡的角色会跳过。疾速宝箱沿用原版规则，五人显示 10 件、六人显示 12 件，分两轮领取，不额外发金币。
 - 大厅/选人界面的卡顿有一部分来自其他模组各自的钩子。
 - 恐惧模式：只覆盖了选人界面（加人/指派/切换编辑对象已实机验证）；Dread 专属的"轮换角色"卡片行为未做特殊处理。
 - 诊断日志默认关闭，见上面 `settings.json`；`log=true` 后才会写 Info/Warn，`Error` 始终输出。

@@ -51,7 +51,9 @@ internal static class LocalPartyCharacterAssignPatch
 internal static class LocalPartyRowClickPatch
 {
 	[HarmonyPrefix]
-	private static void Prefix(NRemoteLobbyPlayer __instance)
+	private static void Prefix(NRemoteLobbyPlayer __instance) => BindRow(__instance);
+
+	internal static void BindRow(NRemoteLobbyPlayer __instance)
 	{
 		if (!LocalPartyRoom.IsActive || !GodotObject.IsInstanceValid(__instance))
 		{
@@ -65,7 +67,8 @@ internal static class LocalPartyRowClickPatch
 		row.SetMeta("LocalPartyRowBound", Variant.From(true));
 		ulong playerId = __instance.PlayerId;
 		row.MouseFilter = Control.MouseFilterEnum.Stop;
-		row.TooltipText = $"点击：接下来选的角色给 id={playerId}";
+		row.TooltipText = LocalPartyRoom.Lobby?.LobbyListener is MegaCrit.Sts2.Core.Nodes.Screens.DailyRun.NDailyRunScreen
+			? "点击切换准备对象，职业由每日挑战指定" : $"点击：接下来选的角色给 id={playerId}";
 		row.GuiInput += delegate (InputEvent evt)
 		{
 			if (evt is not InputEventMouseButton button || !button.Pressed || button.ButtonIndex != MouseButton.Left)
@@ -112,7 +115,7 @@ internal static class LocalPartySetReadyPatch
 	[HarmonyPrefix]
 	private static bool Prefix(StartRunLobby __instance, bool ready)
 	{
-		if (!LocalPartyRoom.IsActive)
+		if (!LocalPartyRoom.IsActive || !ReferenceEquals(__instance, LocalPartyRoom.Lobby))
 		{
 			return true;
 		}
@@ -126,7 +129,6 @@ internal static class LocalPartySetReadyPatch
 	}
 }
 
-// 原版 OnEmbarkPressed 点完准备会把角色网格和返回键 Disable、只留「取消准备」。
 // 原版 OnEmbarkPressed 点完准备会把角色网格和返回键 Disable、只留「取消准备」。
 // 本地小队是一块屏给多个角色准备，禁用了就没法接着选下一个人，所以原版照常跑完后把界面恢复。
 // 具体恢复逻辑在 PartyCharSelect.RestoreAfterReady（屏幕类型无关，恐惧模式共用）。
@@ -150,8 +152,9 @@ internal static class LocalPartyEmbarkPatch
 		}
 		try
 		{
-			// 字段名在所有选人屏幕上一致，按屏幕实际类型取（标准 / 恐惧 / 疾速 / 自定义）
-			if (AccessTools.Field(screen.GetType(), "_embarkButton")?.GetValue(screen) is not NButton embark)
+			var field = screen is MegaCrit.Sts2.Core.Nodes.Screens.CustomRun.NCustomRunScreen
+				? "_confirmButton" : "_embarkButton";
+			if (AccessTools.Field(screen.GetType(), field)?.GetValue(screen) is not NButton embark)
 			{
 				return;
 			}

@@ -177,7 +177,7 @@ internal static class PartyAutoAdvance
 		if (room is RestSiteRoom)
 		{
 			RestSiteSynchronizer? rest = RunManager.Instance?.RestSiteSynchronizer;
-			return rest != null && rest.GetOptionsForPlayer(player).Count > 0;
+			return rest != null && SequentialRestSiteChoicePatch.HasChoice(rest, player);
 		}
 		return PartyRewardsFlow.PendingSetFor(player) != null;
 	}

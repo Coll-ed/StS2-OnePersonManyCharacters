@@ -87,9 +87,15 @@ internal static class CombatUiRebinder
 
 	private static ulong? _pendingNetId;
 
-	public static void Rebind(NCombatUi ui, CombatState state, Player player)
+    private static bool HasAwaitingCardPlays(NPlayerHand hand)
+    {
+        return AccessTools.Field(typeof(NPlayerHand), "_holdersAwaitingQueue")?.GetValue(hand)
+            is System.Collections.ICollection pending && pending.Count > 0;
+    }
+
+    public static void Rebind(NCombatUi ui, CombatState state, Player player)
 	{
-		if (ui.Hand.InCardPlay || ui.Hand.IsInCardSelection)
+		if (ui.Hand.InCardPlay || ui.Hand.IsInCardSelection || HasAwaitingCardPlays(ui.Hand))
 		{
 			_rebindPending = true;
 			_pendingNetId = player.NetId;
@@ -98,7 +104,7 @@ internal static class CombatUiRebinder
 		}
 		_rebindPending = false;
 		_pendingNetId = null;
-		ui.Hand.CancelAllCardPlay();
+		// Do not cancel or reparent queued play holders during a member UI hand-off.
 		PlayerCombatState val = player.PlayerCombatState ?? throw new InvalidOperationException("The selected player has no combat state.");
 		bool samePlayer = _boundNetId == player.NetId;
 		if (!samePlayer)
@@ -384,7 +390,7 @@ internal static class CombatUiRebinder
 		{
 			return;
 		}
-		if (ui.Hand.InCardPlay || ui.Hand.IsInCardSelection)
+		if (ui.Hand.InCardPlay || ui.Hand.IsInCardSelection || HasAwaitingCardPlays(ui.Hand))
 		{
 			return; // 还没结束，继续等
 		}
@@ -408,7 +414,7 @@ internal static class CombatUiRebinder
 		{
 			NCombatRoom instance = NCombatRoom.Instance;
 			NCombatUi val = ((instance != null) ? instance.Ui : null);
-			if (val != null && !val.Hand.InCardPlay && !val.Hand.IsInCardSelection)
+			if (val != null && !val.Hand.InCardPlay && !val.Hand.IsInCardSelection && !HasAwaitingCardPlays(val.Hand))
 			{
 				RunState? runState = PartyController.RunState;
 				Player val2 = ((runState != null) ? runState.GetPlayer(LocalContext.NetId.GetValueOrDefault()) : null);
@@ -459,7 +465,7 @@ internal static class CombatUiRebinder
 			return;
 		}
 		NCombatUi? ui = NCombatRoom.Instance?.Ui;
-		if (ui == null || ui.Hand.InCardPlay || ui.Hand.IsInCardSelection)
+		if (ui == null || ui.Hand.InCardPlay || ui.Hand.IsInCardSelection || HasAwaitingCardPlays(ui.Hand))
 		{
 			_layoutDriftFrames = 0;
 			return;

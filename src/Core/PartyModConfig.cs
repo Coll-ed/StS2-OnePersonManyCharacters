@@ -26,6 +26,9 @@ internal sealed class PartyModConfig : SimpleModConfig
     [ConfigSection("Interface")]
     public static bool HideTeammateHands { get; set; } = true;
 
+    [ConfigSection("Diagnostics")]
+    public static bool TraceActionCancellation { get; set; } = false;
+
     internal static int EffectivePartySize => Math.Clamp(PartySize, 2, 6);
 
     internal static IReadOnlyList<string> EffectiveCharacterIds =>

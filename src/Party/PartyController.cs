@@ -31,6 +31,7 @@ internal static class PartyController
 	private static IReadOnlyList<Player> _armedPlayers = Array.Empty<Player>();
 
 	private static IReadOnlyList<Type> _pendingCharacterTypes = Array.Empty<Type>();
+	private static IReadOnlyList<Player> _pendingDailyPlayers = Array.Empty<Player>();
 
 	private static IReadOnlyList<string> _pendingPlayerNames = Array.Empty<string>();
 
@@ -48,19 +49,35 @@ internal static class PartyController
 
 	public static IReadOnlyList<Player> CreateParty(Player leader)
 	{
+		if (_pendingDailyPlayers.Count > 0)
+		{
+			var daily = _pendingDailyPlayers;
+			_pendingDailyPlayers = Array.Empty<Player>();
+			_pendingCharacterTypes = Array.Empty<Type>();
+			if (!ReferenceEquals(daily[0], leader))
+				throw new InvalidOperationException("Daily local party leader did not match the lobby.");
+			ModLog.Info("Created assigned daily party: " + string.Join(", ", daily.Select(p => p.Character.Id.Entry)), 1);
+			return daily;
+		}
 		Player leader2 = leader;
 		List<Player> list = new List<Player> { leader2 };
+		ulong nextId = 2;
+		ulong NextId()
+		{
+			if (nextId == leader2.NetId) nextId++;
+			return nextId++;
+		}
 		List<CharacterModel> list2 = ModelDb.AllCharacters.Where((CharacterModel c) => leader2.UnlockState.Characters.Any((CharacterModel u) => ((object)u).GetType() == ((object)c).GetType())).ToList();
 		if (_pendingCharacterTypes.Count > 0)
 		{
 			try
 			{
-				foreach (Type configuredType in _pendingCharacterTypes.Skip(1))
+				foreach (Type configuredType in _pendingCharacterTypes.Take(LocalPartyVanillaHostPatch.MaxPlayers).Skip(1))
 				{
 					CharacterModel val = ((IEnumerable<CharacterModel>)list2).FirstOrDefault((Func<CharacterModel, bool>)((CharacterModel c) => ((object)c).GetType() == configuredType));
 					if (val != null)
 					{
-						list.Add(Player.CreateForNewRun(val, leader2.UnlockState, (ulong)list.Count + 1uL));
+						list.Add(Player.CreateForNewRun(val, leader2.UnlockState, NextId()));
 					}
 				}
 			}
@@ -78,7 +95,7 @@ internal static class PartyController
 			CharacterModel val2 = ((IEnumerable<CharacterModel>)list2).FirstOrDefault((Func<CharacterModel, bool>)((CharacterModel c) => ((AbstractModel)c).Id.Entry.Equals(configuredId, StringComparison.OrdinalIgnoreCase) || ((object)c).GetType().Name.Equals(configuredId, StringComparison.OrdinalIgnoreCase)));
 			if (val2 != null)
 			{
-				list.Add(Player.CreateForNewRun(val2, leader2.UnlockState, (ulong)list.Count + 1uL));
+				list.Add(Player.CreateForNewRun(val2, leader2.UnlockState, NextId()));
 				if (list.Count >= PartyModConfig.EffectivePartySize)
 				{
 					break;
@@ -91,13 +108,13 @@ internal static class PartyController
 			{
 				break;
 			}
-			list.Add(Player.CreateForNewRun(item, leader2.UnlockState, (ulong)list.Count + 1uL));
+			list.Add(Player.CreateForNewRun(item, leader2.UnlockState, NextId()));
 		}
 		int num = 0;
 		while (list.Count < PartyModConfig.EffectivePartySize && list2.Count > 0)
 		{
 			CharacterModel val3 = list2[num % list2.Count];
-			list.Add(Player.CreateForNewRun(val3, leader2.UnlockState, (ulong)list.Count + 1uL));
+			list.Add(Player.CreateForNewRun(val3, leader2.UnlockState, NextId()));
 			num++;
 		}
 		if (list.Count < 2)
@@ -111,14 +128,24 @@ internal static class PartyController
 
 	public static void ConfigureNextParty(IReadOnlyList<CharacterModel> characters, IReadOnlyList<string> playerNames)
 	{
+		_pendingDailyPlayers = Array.Empty<Player>();
 		_pendingCharacterTypes = characters.Select((CharacterModel character) => ((object)character).GetType()).ToArray();
 		_pendingPlayerNames = NormalizeNames(playerNames, characters.Count);
 		_pendingPartyLaunch = true;
 		SaveNames(_pendingPlayerNames);
 	}
 
+	// A daily challenge can legitimately assign characters the host has not unlocked.
+	// Preserve the actual native lobby-generated players instead of filtering them on launch.
+	public static void ConfigureNextDailyParty(IReadOnlyList<Player> players, IReadOnlyList<string> playerNames)
+	{
+		ConfigureNextParty(players.Select(p => p.Character).ToArray(), playerNames);
+		_pendingDailyPlayers = players.ToArray();
+	}
+
 	public static void ClearPendingParty()
 	{
+		_pendingDailyPlayers = Array.Empty<Player>();
 		_pendingCharacterTypes = Array.Empty<Type>();
 		_pendingPlayerNames = Array.Empty<string>();
 		_pendingPartyLaunch = false;
@@ -308,6 +335,7 @@ internal static class PartyController
 		{
 			return;
 		}
+		if (!PartyRewardsFlow.CanSwitchTo(player2)) return;
 		_switching = true;
 		try
 		{
@@ -317,6 +345,7 @@ internal static class PartyController
 			// 现在每条都能追到来源（PartyActChangeFlow / PartyRewardsFlow / AllowRoomExit …）。
 			ModLog.Info($"Switching to member {player2.NetId} (from {caller}, slot {num + 1}).", 1);
 			RewriteSynchronizerLocalPlayerIds(player2.NetId);
+			if (unEndTurn) SequentialRestSiteChoicePatch.Rebind(player2);
 			// 奖励是"每人一份"的界面：切过去以后必须换成新操控者的那一份，
 			// 否则还停在别人的奖励界面上，等于替别人选奖励。
 			PartyRewardsFlow.OnLocalPlayerChanged(player2);
@@ -349,6 +378,7 @@ internal static class PartyController
 					}
 				}
 			}
+			PartyStolenCardViews.Sync(player2.NetId);
 			HighlightActiveCreature(player2);
 			PartyAvatarRow.SetCurrent(player2);
 			if (showMessage)
@@ -526,49 +556,27 @@ internal static class PartyController
 		return ProjectSettings.GlobalizePath("user://OnePersonManyCharacters-player-names.json");
 	}
 
+	// 只缓存同步器的元数据，不缓存属于旧存档的实例。不能遍历每个属性并执行任意 getter。
+	private static readonly (PropertyInfo Property, FieldInfo Field)[] LocalIdFields = typeof(RunManager)
+		.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+		.Where(p => p.Name.EndsWith("Synchronizer", StringComparison.Ordinal) && p.CanRead && p.GetIndexParameters().Length == 0)
+		.Select(p => (Property: p, Field: AccessTools.Field(p.PropertyType, "_localPlayerId")))
+		.Where(pair => pair.Field?.FieldType == typeof(ulong)).ToArray();
+
 	private static void RewriteSynchronizerLocalPlayerIds(ulong playerId)
 	{
-		RunManager instance = RunManager.Instance;
-		int rewritten = 0;
-		// RunManager 上有 14 个 synchronizer，其中 7 个在构造时把"本地玩家 id"缓存成 _localPlayerId
-		// （Event / Flavor / OneOff / RestSite / RewardsSet / Reward / TreasureRoomRelic）。
-		// 切人后不重写它们，这些系统仍然认为"本地玩家是上一个角色" —— 表现出来就是奖励/休息点/选牌
-		// 跟当前操控的角色对不上。属性和字段都扫一遍，别赌它们挂在哪种成员上。
-		foreach (MemberInfo member in typeof(RunManager).GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+		var instance = RunManager.Instance;
+		foreach (var (property, field) in LocalIdFields)
 		{
-			object? value;
 			try
 			{
-				value = member switch
-				{
-					PropertyInfo property => property.GetValue(instance),
-					FieldInfo field => field.GetValue(instance),
-					_ => null
-				};
+				if (property.GetValue(instance) is { } synchronizer) field.SetValue(synchronizer, playerId);
 			}
-			catch
+			catch (Exception ex)
 			{
-				continue;
-			}
-			if (value == null || value is RunManager)
-			{
-				continue;
-			}
-			FieldInfo? fieldInfo = AccessTools.Field(value.GetType(), "_localPlayerId");
-			if (fieldInfo?.FieldType != typeof(ulong))
-			{
-				continue;
-			}
-			try
-			{
-				fieldInfo.SetValue(value, playerId);
-				rewritten++;
-			}
-			catch
-			{
+				ModLog.Warn($"Could not rebind {property.Name} to {playerId}: {ex.Message}", 1);
 			}
 		}
-		ModLog.Info($"Rewrote the cached local player id on {rewritten} synchronizer(s) → {playerId}.", 1);
 	}
 
 	/// <summary>

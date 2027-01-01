@@ -55,10 +55,10 @@ internal static class LocalPartyFakeSingleplayerPatch
 		try
 		{
 			// 只服务于本模组自己的本地小队房（IsLocalRoom）；原版自己的 ENet 房/联机房一律不碰。
-			if (!LocalPartyRoom.IsLocalHostSession && !LocalPartyRoom.IsLocalRoom) return;
+			if (!LocalPartyRoom.IsLocalHostSession || !ReferenceEquals(LocalPartyRoom.OwnedHost, __instance)) return;
 			if (__instance.Platform != PlatformType.None) return;
 			RunManager? run = RunManager.Instance;
-			if (run == null || !run.IsInProgress) return;
+			if (run == null || !run.IsInProgress || !ReferenceEquals(run.NetService, __instance)) return;
 			// 关键：RunManager.InitializeRunLobby 先读 NetService.Type 决定是否建 RunLobby，
 			// 必须等它建完才允许伪装成 Singleplayer。不能在这里依赖 PartyController.Active：
 			// Active 本身又由 IsSingleplayerOrFakeMultiplayer 判定，会形成循环依赖。
