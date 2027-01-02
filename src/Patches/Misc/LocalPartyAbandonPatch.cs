@@ -9,7 +9,6 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.Saves;
 
 namespace OnePersonManyCharacters;
 
@@ -79,16 +78,8 @@ internal static class LocalPartyAbandonPatch
 			}
 			catch (Exception ex2)
 			{
-				ModLog.Error($"Failed to record abandoned local party run: {ex2}", 1);
-				try
-				{
-					SaveManager.Instance.DeleteCurrentRun();
-				}
-				catch (Exception ex3)
-				{
-					Exception deleteException = ex3;
-					ModLog.Error($"Failed to delete abandoned local party save: {deleteException}", 1);
-				}
+				// OnEnded 可能只完成了部分结算。禁止重试或删除可能属于其他局的主档与备份。
+				ModLog.Error($"Local party OnEnded failed (shouldSave={runManager.ShouldSave}, floor={state?.TotalFloor}). No fallback deletion: {ex2}", 1);
 			}
 			// 放弃也要走一遍"阵亡"演出：原版主动放弃是直接回主菜单，界面上什么都没有。
 			// NRun.ShowGameOverScreen 就是战败时那条路（关地图/顶盖 → 推 NGameOverScreen），

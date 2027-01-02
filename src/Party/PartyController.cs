@@ -176,9 +176,6 @@ internal static class PartyController
 		LocalContext.NetId = players[0].NetId;
 		ApplyNames(players, (_pendingPlayerNames.Count > 0) ? _pendingPlayerNames : LoadSavedNames(players.Count));
 		_pendingPlayerNames = Array.Empty<string>();
-		// 钥匙（红/绿/蓝）是队伍共享的：谁捡到就复制给其他队员，
-		// 否则"全队有三把钥匙"这件事只对某一个人成立（Act4 心脏模组就是按全队判定）。
-		PartyKeyShare.Hook(players);
 		// 注意：自动接手（PartyAutoAdvance）**不能在这里挂**。
 		// 这里在 RunState.CreateForNewRun 内部，RunManager 的同步器（Event/RestSite/Treasure）还没创建，
 		// 挂上去就是三个 null（v0.23.0 的 `rest=False, events=False, treasure=False`）。
@@ -188,8 +185,10 @@ internal static class PartyController
 
 	public static void SetRun(RunState state, bool active)
 	{
+		PartyKeyShare.Reset();
 		RunState = state;
 		Active = active;
+		if (active) PartyKeyShare.Hook(state.Players);
 		_armedPlayers = state.Players;
 		ActiveSlot = Math.Max(0, state.Players.ToList().FindIndex((Player p) => p.NetId == LocalContext.NetId));
 		if (Active)
@@ -483,12 +482,12 @@ internal static class PartyController
 		ActiveSlot = 0;
 		_armedPlayers = Array.Empty<Player>();
 		PlayerNames.Clear();
-		PartyKeyShare.Reset();
 		ClearPendingParty();
 	}
 
 	public static void ResetTransientFlowState()
 	{
+		PartyKeyShare.Reset();
 		_switching = false;
 		PassiveUiRebinder.ResetBinding();
 		CombatUiRebinder.ResetBinding();

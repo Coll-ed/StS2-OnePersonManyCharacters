@@ -24,7 +24,7 @@ namespace OnePersonManyCharacters;
 /// 我们的队伍是本地扩出来的多角色，钥匙是各自拾取的（P2 拿齐了、P1 没有），于是一直判定为未解锁。
 ///
 /// 这不是去改那个模组，而是把语义补对：多人本来就是这个队伍共有一套钥匙。
-/// 谁捡到钥匙，就复制给其他队员（按类型识别：类型名以 Key 结尾，正好是这三把）。
+/// 谁捡到钥匙，就复制给其他队员（只认可 Act4Heart 门检查的三种类型）。
 /// </summary>
 internal static class PartyKeyShare
 {
@@ -47,6 +47,14 @@ internal static class PartyKeyShare
 					Hooked.Add(player);
 				}
 			}
+			// 读档静默恢复遗物，不会触发 RelicObtained。先快照再发放，避免枚举时改动。
+			var run = PartyController.RunState;
+			if (!PartyController.Active || run == null) return;
+			var alive = players.Where(p => ReferenceEquals(p.RunState, run) && !p.Creature.IsDead).ToArray();
+			var shared = alive.SelectMany(p => p.Relics).Select(r => r.GetType()).Where(IsShared).Distinct().ToArray();
+			foreach (var type in shared)
+				foreach (var member in alive)
+					if (!HasKeyOfType(member, type)) Give(member, type);
 		}
 		catch (Exception ex)
 		{
@@ -77,13 +85,14 @@ internal static class PartyKeyShare
 			return;
 		}
 		Type relicType = relic.GetType();
-		if (!relicType.Name.EndsWith("Key", StringComparison.Ordinal))
+		if (!IsShared(relicType))
 		{
 			return;
 		}
 		RunState? runState = PartyController.RunState;
 		Player? owner = relic.Owner;
-		if (runState == null || owner == null)
+		if (runState == null || owner == null || !ReferenceEquals(owner.RunState, runState) ||
+			!runState.Players.Any(p => ReferenceEquals(p, owner)))
 		{
 			return;
 		}
@@ -96,6 +105,9 @@ internal static class PartyKeyShare
 			Give(other, relicType);
 		}
 	}
+
+	internal static bool IsShared(Type type) => type.Assembly.GetName().Name == "Act4Heart" &&
+		type.FullName is "Act4Heart.Keys.EmeraldKey" or "Act4Heart.Keys.RubyKey" or "Act4Heart.Keys.SapphireKey";
 
 	private static bool HasKeyOfType(Player player, Type relicType)
 	{
@@ -127,5 +139,23 @@ internal static class PartyKeyShare
 		{
 			_mirroring = false;
 		}
+	}
+}
+
+// 已生成的奖励仍由 RelicReward.OnSelect 正常结算，复用本人的已有钥匙。
+[HarmonyPatch(typeof(RelicCmd), nameof(RelicCmd.Obtain), new[] { typeof(RelicModel), typeof(Player), typeof(int) })]
+internal static class PartyDuplicateKeyPatch
+{
+	private static bool Prefix(RelicModel relic, Player player, ref Task<RelicModel> __result)
+	{
+		if (!PartyController.Active || relic == null || player == null ||
+			!PartyKeyShare.IsShared(relic.GetType())) return true;
+		var run = PartyController.RunState;
+		if (run == null || !ReferenceEquals(player.RunState, run) ||
+			!run.Players.Any(p => ReferenceEquals(p, player))) return true;
+		var owned = player.Relics.FirstOrDefault(r => r.GetType() == relic.GetType());
+		if (owned == null) return true;
+		__result = Task.FromResult(owned);
+		return false;
 	}
 }
